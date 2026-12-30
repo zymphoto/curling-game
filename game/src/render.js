@@ -452,7 +452,7 @@ export class Renderer {
       ctx.lineTo(cross.x + 6, cross.y);
       ctx.moveTo(cross.x, cross.y - 6);
       ctx.lineTo(cross.x, cross.y + 6);
-    } else {
+    } else if (floor > 43) {
       const by = floor - 38;
       ctx.moveTo(cross.x - 7, by - 7);
       ctx.lineTo(cross.x, by);
@@ -482,7 +482,11 @@ export class Renderer {
     // clear of the scoreboard and the banner, whose height depends on the layout; the banner is only measured
     // when its text or the canvas width changes, so no layout is forced on every frame
     const banner = typeof document !== 'undefined' ? document.getElementById('banner') : null;
-    const key = this.w + '|' + this.h + '|' + (banner ? (banner.hidden ? '~' : '') + banner.textContent : '');
+    const sb = typeof document !== 'undefined' ? document.getElementById('scoreboard') : null;
+    const endsEl = typeof document !== 'undefined' ? document.getElementById('ends') : null;
+    const key = this.w + '|' + this.h + '|' + (banner ? (banner.hidden ? '~' : '') + banner.textContent : '') + '|'
+      + (sb && !sb.hidden ? 's' : '~') + (endsEl ? endsEl.textContent : '') + '|'
+      + (typeof document !== 'undefined' && document.body.classList.contains('title-open') ? 't' : '');
     if (this.bannerKey !== key) {
       this.bannerKey = key;
       const br = banner && !banner.hidden && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;

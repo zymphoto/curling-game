@@ -126,8 +126,9 @@ export class Match {
     this.stepImpact = impact;
     const moving = this.stones.some(s => s.moving);
     if (!moving) {
-      // why the delivered stone left play, read before removeDead drops it, so the banner can say so
-      const gone = this.stones.find(s => s.id === this.deliveredId && s.live && !s.moving);
+      // why the delivered stone left play, read before removeDead drops it, so the banner can say so:
+      // a stone that hit a side board or the back line was already retired at its exit point, so look it up by id
+      const gone = this.stones.find(s => s.id === this.deliveredId);
       let retired = '';
       if (gone) {
         const r = SHEET.stoneRadius;

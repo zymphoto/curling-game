@@ -6,7 +6,7 @@
 
 [![reward](https://make.fun/badge/best-curling-game-20261228-2125/zymphoto/curling-game/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 
-Curling under the northern lights: four ends, eight stones a side, a hammer to defend and a broom that decides every draw. Plain canvas 2D and ES modules — no libraries, no build step, no network.
+Curling under the aurora: four ends, eight stones a side, a hammer to defend and a broom that decides every draw. Plain canvas 2D and ES modules — no libraries, no build step, no network.
 
 ![Aurora Bonspiel — a draw sweeping into the house](screenshots/1-cover.jpg)
 
@@ -31,13 +31,13 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Q / E | Curl left / curl right |
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
 | Touch | Drag to aim, lift to deliver, and hold the ice to sweep. Tap Curl to switch curl direction, hold Fast to speed up the slide, or tap Pause |
-| G | Toggle the aim guide (predicted path) |
+| G | Toggle the aim guide (predicted path) during play |
 | F (hold) | Fast-forward the slide while a stone is sliding; the camera keeps pace with the stone |
 | M (or Mute sound in the pause menu) | Mute / unmute |
-| Esc | Pause and resume; also continues from an end card and returns to the title from the final card |
-| Enter / Space | Continue from an end card; return to the title from the final card; resume from the pause menu (Enter also delivers, and Space is the sweep key) |
+| Esc | Pause and resume; also continues from an end card and returns to the title from the final card. While viewing the house, Esc (like any key) returns to the end card |
+| Enter / Space | Start the match from the title; continue from an end card; return to the title from the final card; resume from the pause menu (Enter also delivers, and Space is the sweep key) |
 
-On the end card, View house hides the card so you can look at the settled rings; a click on the ice or any key brings the card back. On short landscape screens (560 px tall or less) the small "Guide: no sweep" label beside the guide is left out so it does not sit on the rings; the traced line and its end marker still show.
+On the end card, View house hides the card so you can look at the settled rings; a click on the ice or any key brings the card back (Escape included, so it returns to the end card rather than pausing). On short landscape screens (560 px tall or less) the small "Guide: no sweep" label beside the guide is left out so it does not sit on the rings; the traced line and its end marker still show.
 The broom only bites while the delivered stone is still moving faster than about 1.8 m/s, and it bites at full strength once the stone is above about 6.8 m/s; sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
 ## Rules
 

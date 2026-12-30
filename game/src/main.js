@@ -170,6 +170,9 @@ function applyMute() {
   if (sfx.master) sfx.master.gain.value = muted ? 0 : 1;
   const b = $('#pause-mute');
   if (b) b.textContent = muted ? 'Unmute sound' : 'Mute sound';
+  const chip = $('#mute-chip');
+  if (chip) chip.hidden = !muted;
+  hudCache.muted = muted; // kept in sync here because updateHud is skipped while paused or on a dialog
 }
 function applyPointerHints() {
   const keys = document.querySelector('.keys');
@@ -592,6 +595,7 @@ function bindInput() {
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); break; }
+        if (overlay === 'none' && demoHold) { demoHold = false; break; } // a held demo still has no live match to pause: Esc lets it go like a click
         if (overlay === 'none' || overlay === 'pause') {
           paused = overlay === 'none';
           sweepHeld = false; spaceDown = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false;
@@ -848,8 +852,8 @@ function applyDemo(name) {
       match.hammer = 'gold';
       match.endNumber = 4;
       match.phase = 'complete';
-      match.throwIndex = RULES.stonesPerTeam * 2 - 1; // the posed state is the last delivery of the match
-      match.currentTeam = 'red';
+      match.throwIndex = RULES.stonesPerTeam * 2; // a completed end: all sixteen stones delivered
+      match.currentTeam = 'gold'; // Halloway, the hammer side, delivered the last stone
       match.deliveredId = null;
       match.stones = [
         createStone(201, 'red', 0.35, 28.15, 0, 0, 1), // 0.40 m from the button

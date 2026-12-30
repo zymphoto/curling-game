@@ -64,5 +64,7 @@ createServer((req, res) => {
     res.end();
     return;
   }
-  createReadStream(file).pipe(res);
+  const stream = createReadStream(file);
+  stream.on('error', () => res.destroy()); // a read failure mid-response must not take the dev server down
+  stream.pipe(res);
 }).listen(port, '127.0.0.1', () => console.log(`Aurora Bonspiel is on http://localhost:${port}`));
