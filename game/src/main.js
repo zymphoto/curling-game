@@ -9,6 +9,7 @@ const round3 = (v) => Math.round(v * 1000) / 1000; // keeps repeated keyboard st
 
 let match = null;
 let renderer = null;
+let matchSerial = 0; // bumped on every startMatch, so per-match caches never carry over
 let mode = 'ai';
 let difficulty = 'provincial';
 let lastMode = 'ai'; // the mode last started, so Space on the title repeats the player's choice
@@ -150,7 +151,8 @@ let hudCache = {};
 // the title's .keys paragraph is the one copy of the desktop legend; coarse pointers swap in the touch legend
 const keysEl = typeof document !== 'undefined' ? document.querySelector('.keys') : null;
 const KEY_LEGEND = keysEl ? keysEl.textContent.trim() : '';
-const TOUCH_LEGEND = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl, fast-forward and pause';
+const TOUCH_LEGEND = 'Drag across for line, up for more weight · lift to deliver · hold to sweep · buttons switch curl, fast-forward and pause';
+const PAUSE_LEGEND = 'Enter or Esc resumes · M mute/unmute';
 function applyMute() {
   if (sfx.master) sfx.master.gain.value = muted ? 0 : 1;
   const b = $('#pause-mute');
@@ -159,6 +161,8 @@ function applyMute() {
 function applyPointerHints() {
   const keys = document.querySelector('.keys');
   if (keys) keys.textContent = coarsePointer ? TOUCH_LEGEND : KEY_LEGEND;
+  const pauseKeys = $('#pause-keys');
+  if (pauseKeys) pauseKeys.textContent = coarsePointer ? 'Tap Back to the rink · Mute sound toggles sound' : PAUSE_LEGEND;
   const foot = document.querySelector('.gauge-foot');
   if (foot) foot.textContent = coarsePointer ? 'Touch and hold the ice to sweep' : 'Hold Space to sweep';
   hudCache.hint = undefined; // the hint text depends on the pointer type
@@ -359,6 +363,7 @@ function clearTransient() {
 function startMatch(m, diff, opts) {
   mode = m;
   difficulty = diff;
+  matchSerial++;
   if (!(opts && opts.boot)) lastMode = m; // the title backdrop must not overwrite the player's last choice
   match = new Match({ seed: seedFromQuery(!(opts && opts.boot)), difficulty: diff, mode: m });
   match.start();
@@ -422,7 +427,7 @@ function bindInput() {
     return e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
   };
   // Mouse: move to aim, press to deliver and keep holding to sweep. Touch and pen: drag to aim, lift to deliver, hold to sweep.
-  const turnKey = () => match.endNumber + ':' + match.throwIndex + ':' + match.currentTeam;
+  const turnKey = () => matchSerial + ':' + match.endNumber + ':' + match.throwIndex + ':' + match.currentTeam;
   const lastMouse = { x: null, y: null, turn: '' }; // where the mouse was last aimed this turn, so a still click keeps the keyboard line
   canvas.addEventListener('pointermove', (e) => {
     if (!humanTurn()) return;
@@ -516,7 +521,7 @@ function bindInput() {
           e.preventDefault();
         }
         break;
-      // Shift makes every arrow step five times finer: 1 cm of line and half a percent of weight
+      // Shift gives finer steps: 1 cm of line (instead of 8 cm) and 0.005 of weight (instead of 0.02)
       case 'ArrowLeft': if (humanTurn()) match.shot.x = round3(clamp(match.shot.x - (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6)); break;
       case 'ArrowRight': if (humanTurn()) match.shot.x = round3(clamp(match.shot.x + (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6)); break;
       case 'ArrowUp': if (humanTurn()) match.shot.weight = round3(clamp(match.shot.weight + (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); break;

@@ -55,7 +55,7 @@ function stepOnce(stones, dt, ice, sweep) {
   for (const s of stones) {
     if (!s.live || !s.moving) continue;
     const spd = speed(s.vx, s.vy);
-    if (spd < PHYS.stopSpeed) { s.vx = s.vy = 0; s.moving = false; continue; }
+    if (spd < PHYS.stopSpeed) { s.vx = s.vy = 0; s.spin = 0; s.moving = false; continue; } // at rest: no spin left to curl with
     // determine sweep effect if this stone is sweeping
     let sweepFactor = 1;
     if (s.sweeping && sweep > 0) {
@@ -137,8 +137,8 @@ function stepOnce(stones, dt, ice, sweep) {
             b.vy -= relTan * PHYS.stoneFriction * ty / 2;
           }
           // A sub-threshold impulse must not leave stale velocity on a resting stone.
-          if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true; else { a.vx = 0; a.vy = 0; a.moving = false; }
-          if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true; else { b.vx = 0; b.vy = 0; b.moving = false; }
+          if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true; else { a.vx = 0; a.vy = 0; a.spin = 0; a.moving = false; }
+          if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true; else { b.vx = 0; b.vy = 0; b.spin = 0; b.moving = false; }
         }
         // separation can push a stone over a board: retire it at once, not later in the step
         if (!isInPlay(a)) retire(a);

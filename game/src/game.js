@@ -17,6 +17,7 @@ export function endLabel(n) { return n > RULES.ends ? `Extra end ${n - RULES.end
 const CLOSE_EPS = 1e-4;
 // One degree of release angle shifts the draw by about 0.49 m at the far house (28.3 m * tan 1 degree).
 const ANGLE_ERROR_M_PER_DEG = 0.49;
+const TRACE_IN_HOUSE_BONUS = 0.35; // the AI's own delivered stone staying in the house is worth a little extra
 
 export class Match {
   constructor({ seed, difficulty = 'provincial', mode = 'ai' } = {}) {
@@ -277,7 +278,7 @@ export class Match {
       const contrib = 0.25 + 0.5 / (0.5 + d);
       if (s.team === own) {
         score += contrib;
-        if (s.id === 'trace') score += 0.35;
+        if (s.id === 'trace') score += TRACE_IN_HOUSE_BONUS;
       } else {
         score -= contrib;
       }

@@ -30,6 +30,14 @@ export class Renderer {
       const hogY = this.h * 0.86 - (SHEET.farHog - this.cam.y) * this.cam.scale;
       const limit = this.h - bar;
       if (hogY > limit) this.cam.y -= (hogY - limit) / this.cam.scale;
+      // if lifting the hog line clear pushes the back of the house under the scoreboard, shrink to fit both
+      const headPad = 96;
+      const backY = this.h * 0.86 - (SHEET.farBack + SHEET.stoneRadius - this.cam.y) * this.cam.scale;
+      if (backY < headPad) {
+        const span = SHEET.farBack - SHEET.farHog + SHEET.stoneRadius * 2;
+        this.cam.scale = Math.max(12, (limit - headPad) / span);
+        this.cam.y = SHEET.farBack + SHEET.stoneRadius - (this.h * 0.86 - headPad) / this.cam.scale;
+      }
     }
   }
 
@@ -111,10 +119,18 @@ export class Renderer {
         // put the back line just under the banner so the whole house and the hog line stay in view
         ty = SHEET.farBack - (this.h * 0.86 - topPad) / ts;
       } else if (bar > 0) {
-        // the touch bar lies over the bottom of the sheet: lift the view until the hog line clears it
+        // the touch bar lies over the bottom of the sheet: lift the view until the hog line clears it, and if that
+        // pushes the back of the house under the scoreboard, shrink so the whole house fits between them
         const hogY = this.h * 0.86 - (SHEET.farHog - ty) * ts;
         const limit = this.h - bar;
         if (hogY > limit) ty -= (hogY - limit) / ts;
+        const headPad = 96;
+        const backY = this.h * 0.86 - (SHEET.farBack + SHEET.stoneRadius - ty) * ts;
+        if (backY < headPad) {
+          const span = SHEET.farBack - SHEET.farHog + SHEET.stoneRadius * 2;
+          ts = Math.max(12, (limit - headPad) / span);
+          ty = SHEET.farBack + SHEET.stoneRadius - (this.h * 0.86 - headPad) / ts;
+        }
       }
     } else {
       ty = this.cam.y;
@@ -374,7 +390,7 @@ export class Renderer {
       const endPt = preview.path[preview.path.length - 1];
       // eligibility uses the trailing edge (y - r must be past the hog line), not the centre
       const pastHog = endPt.y - SHEET.stoneRadius >= SHEET.farHog;
-      const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius >= SHEET.halfWidth - 0.02 && endPt.y <= SHEET.farBack;
+      const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius >= SHEET.halfWidth - 0.02; // also a corner exit over the side board
       const text = stays
         ? (pastHog && endPt.y < SHEET.farHog + 1.5 + SHEET.stoneRadius ? 'Just past the hog' : 'Ends in play')
         : (pastHog ? (sideOut ? 'Out at the side' : 'Through the house') : 'Short of hog');
@@ -386,7 +402,7 @@ export class Renderer {
       const pillW = ctx.measureText(text).width + 20;
       const pillH = 20;
       const px = clamp(last.x - pillW / 2, 6, Math.max(6, this.w - pillW - 6));
-      const py = floor - 24;
+      const py = floor - 37; // above the release chevron, which sits between floor - 4 and floor + 34 relative to it
       ctx.fillStyle = 'rgba(4,18,27,0.78)';
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
@@ -498,6 +514,13 @@ export class Renderer {
       } else {
         ctx.fillStyle = team.light;
         ctx.fillRect(-r * 0.32, -r * 0.16, r * 0.64, r * 0.32);
+      }
+      // a non-colour cue: Frostwick's handle is plain, Halloway's carries a dark centre stud
+      if (s.team === 'gold') {
+        ctx.fillStyle = team.dark;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.11, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }
