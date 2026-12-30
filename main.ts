@@ -46,10 +46,17 @@ function overlaps(a: string, b: string): boolean {
   // a name such as "..cache" is inside the tree; only the parent itself starts with ".." plus a separator
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 }
-const realOut = canonical(out);
-if (overlaps(realOut, canonical(srcGame)) || overlaps(canonical(srcGame), realOut) ||
-    overlaps(realOut, canonical(srcShots)) || overlaps(canonical(srcShots), realOut)) {
-  console.error(`main.ts: refusing output directory ${out}: it overlaps the source game/ or screenshots/ tree`);
+// Compare the two destination trees with the two source trees, so a wide output folder is allowed
+// as long as out/game and out/screenshots land outside this repository.
+const dstGame = canonical(outGame);
+const dstShots = canonical(outShots);
+const realSrcGame = canonical(srcGame);
+const realSrcShots = canonical(srcShots);
+if (overlaps(dstGame, realSrcGame) || overlaps(realSrcGame, dstGame) ||
+    overlaps(dstGame, realSrcShots) || overlaps(realSrcShots, dstGame) ||
+    overlaps(dstShots, realSrcGame) || overlaps(realSrcGame, dstShots) ||
+    overlaps(dstShots, realSrcShots) || overlaps(realSrcShots, dstShots)) {
+  console.error(`main.ts: refusing output directory ${out}: its game/ or screenshots/ folder overlaps the source tree`);
   process.exit(1);
 }
 

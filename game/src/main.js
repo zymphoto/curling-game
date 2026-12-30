@@ -1,10 +1,11 @@
 import { SHEET, PHYS, RULES, TEAMS, DIFFICULTY, speedFromWeight, weightBandOf } from './config.js';
 import { traceShot, createStone } from './physics.js';
-import { Match, aiTakeShot } from './game.js';
+import { Match } from './game.js';
 import { Renderer } from './render.js';
 
 const $ = (id) => document.getElementById(id.startsWith('#') ? id.slice(1) : id);
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const endLabel = (n) => (n > RULES.ends ? `Extra end ${n - RULES.ends}` : `End ${n}`);
 
 let match = null;
 let renderer = null;
@@ -28,6 +29,9 @@ let lastImpactPlayed = 0;
 let demoHold = false;
 let touchAiming = false;
 let touchPointerId = null;
+let sweepPointerId = null;
+let aiPlan = null;
+let previewTime = 0;
 const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 const sfx = {
@@ -50,7 +54,9 @@ const sfx = {
   resume() {
     this.unlocked = true;
     this.ensure();
-    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    // without a context there is no sound to unlock, so the flag goes back off
+    if (!this.ctx) { this.unlocked = false; return; }
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   },
   tone(freq, dur = 0.2, type = 'sine', gain = 0.2) {
     this.ensure();
@@ -121,6 +127,9 @@ function showOverlay(name) {
   } else if (document.activeElement && typeof document.activeElement.blur === 'function') {
     document.activeElement.blur();
   }
+  // the on-screen touch buttons belong to the rink, never to a card
+  const touchBar = $('#touch-controls');
+  if (touchBar && coarsePointer) touchBar.hidden = name !== 'none';
   overlay = name;
 }
 
@@ -163,13 +172,15 @@ function updateHud() {
   if (hudCache.weightVal !== weightVal) { $('#weight-value').textContent = weightVal; hudCache.weightVal = weightVal; }
   const speedTxt = (speedFromWeight(weight).toFixed(2) + ' m/s');
   if (hudCache.speedTxt !== speedTxt) { $('#weight-meta').textContent = speedTxt; hudCache.speedTxt = speedTxt; }
-  $('#weight-fill').style.height = (weight * 100) + '%';
+  const weightPct = (weight * 100).toFixed(1) + '%';
+  if (hudCache.weightPct !== weightPct) { $('#weight-fill').style.height = weightPct; hudCache.weightPct = weightPct; }
   const iceTxt = match.ice > 1.025 ? 'Ice · Heavy' : match.ice < 0.975 ? 'Ice · Keen' : 'Ice · True';
   if (hudCache.iceTxt !== iceTxt) { $('#ice-chip').textContent = iceTxt; hudCache.iceTxt = iceTxt; }
   if (hudCache.muted !== muted) { const chip = $('#mute-chip'); if (chip) chip.hidden = !muted; hudCache.muted = muted; }
-  $('#stamina-fill').style.width = (match.stamina * 100) + '%';
+  const stamPct = (match.stamina * 100).toFixed(1) + '%';
+  if (hudCache.stamPct !== stamPct) { $('#stamina-fill').style.width = stamPct; hudCache.stamPct = stamPct; }
   const stoneNo = Math.min(RULES.stonesPerTeam, Math.floor(match.throwIndex / 2) + 1);
-  const stoneTxt = match.phase === 'aim' || match.phase === 'slide' ? `Stone ${stoneNo}/${RULES.stonesPerTeam}` : `End ${match.endNumber}`;
+  const stoneTxt = match.phase === 'aim' || match.phase === 'slide' ? `Stone ${stoneNo}/${RULES.stonesPerTeam}` : endLabel(match.endNumber);
   if (hudCache.stoneTxt !== stoneTxt) { const chip = $('#stone-chip'); if (chip) chip.textContent = stoneTxt; hudCache.stoneTxt = stoneTxt; }
   const curlTxt = match.shot && match.shot.spin < 0 ? 'Curl ↺' : 'Curl ↻';
   if (hudCache.curlTxt !== curlTxt) { const btn = $('#touch-curl'); if (btn) btn.textContent = curlTxt; hudCache.curlTxt = curlTxt; }
@@ -177,10 +188,10 @@ function updateHud() {
   const aiTurn = mode === 'ai' && match.currentTeam === 'gold';
   let hint = '';
   switch (match.phase) {
-    case 'aim': hint = aiTurn ? 'Halloway is lining up the shot…' : (coarsePointer ? 'Drag to aim · release to deliver' : 'Move the mouse to aim · click or Enter to deliver · Q/E curl'); break;
-    case 'slide': hint = aiTurn ? "Halloway's stone is on its way…" : (coarsePointer ? 'Hold the ice to sweep' : 'Hold Space or the mouse button to sweep'); break;
-    case 'endOver': hint = 'Press Enter or Space to continue'; break;
-    case 'complete': hint = 'Press Enter or Space to return to the title'; break;
+    case 'aim': hint = aiTurn ? 'Halloway is lining up the shot…' : (coarsePointer ? 'Drag to aim · release to deliver' : 'Move the mouse to aim · click or Enter to deliver · Q/E curl · G guide'); break;
+    case 'slide': hint = aiTurn ? "Halloway's stone is on its way…" : (coarsePointer ? 'Hold the ice to sweep' : 'Hold Space or the mouse button to sweep · F fast-forward'); break;
+    case 'endOver': hint = coarsePointer ? 'Tap Continue to keep playing' : 'Press Enter or Space to continue'; break;
+    case 'complete': hint = coarsePointer ? 'Tap Back to the title' : 'Press Enter or Space to return to the title'; break;
     default: hint = '';
   }
   if (hudCache.hint !== hint) { $('#hint').textContent = hint; hudCache.hint = hint; }
@@ -263,6 +274,8 @@ function clearTransient() {
   demoHold = false;
   touchAiming = false;
   touchPointerId = null;
+  sweepPointerId = null;
+  aiPlan = null;
   sweepHeld = false;
   mouseSweep = false;
   fast = false;
@@ -293,11 +306,15 @@ function humanTurn() {
 }
 function computePreview() {
   if (!humanTurn() || !guide) { preview = null; previewKey = ''; return; }
-  const key = [match.shot.x.toFixed(3), match.shot.weight.toFixed(3), match.shot.spin, match.ice.toFixed(3), match.stones.length, match.throwIndex].join('|');
-  if (key !== previewKey) {
-    previewKey = key;
-    preview = traceShot(match.stones, { x: match.shot.x, spin: match.shot.spin, speed: speedFromWeight(match.shot.weight), sweep: 0 }, match.ice);
-  }
+  // stone positions are part of the key, so a stone moved by the last shot always redraws the guide
+  const stonesKey = match.stones.map(s => `${s.id}:${s.x.toFixed(2)}:${s.y.toFixed(2)}`).join(',');
+  const key = [match.shot.x.toFixed(3), match.shot.weight.toFixed(3), match.shot.spin, match.ice.toFixed(3), match.throwIndex, stonesKey].join('|');
+  if (key === previewKey) return;
+  const now = performance.now();
+  if (preview && now - previewTime < 70) return; // at most about fourteen traces a second
+  previewKey = key;
+  previewTime = now;
+  preview = traceShot(match.stones, { x: match.shot.x, spin: match.shot.spin, speed: speedFromWeight(match.shot.weight), sweep: 0 }, match.ice);
 }
 function deliver() {
   if (humanTurn()) {
@@ -333,8 +350,10 @@ function bindInput() {
     if (demoHold) { demoHold = false; return; }
     if (humanTurn()) {
       if (e.pointerType === 'mouse') {
+        aimFrom(e); // deliver from the click position, not from an older pointermove
         deliver();
         mouseSweep = true; // keeping the button down keeps the broom going
+        sweepPointerId = e.pointerId;
       } else {
         touchAiming = true;
         touchPointerId = e.pointerId;
@@ -343,6 +362,7 @@ function bindInput() {
       }
     } else if (isPlaying() && match.phase === 'slide') {
       mouseSweep = true;
+      sweepPointerId = e.pointerId;
       if (e.pointerType !== 'mouse') capture(e);
     }
   });
@@ -352,11 +372,18 @@ function bindInput() {
       touchPointerId = null;
       if (humanTurn()) deliver();
     }
-    mouseSweep = false;
+    // only the pointer that holds the broom can let go of it
+    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
   });
-  canvas.addEventListener('pointercancel', () => { touchAiming = false; touchPointerId = null; mouseSweep = false; });
-  window.addEventListener('pointerup', () => { touchAiming = false; touchPointerId = null; mouseSweep = false; });
-  window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false); });
+  canvas.addEventListener('pointercancel', (e) => {
+    if (e.pointerId === touchPointerId) { touchAiming = false; touchPointerId = null; }
+    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
+  });
+  window.addEventListener('pointerup', (e) => {
+    if (e.pointerId === touchPointerId) { touchAiming = false; touchPointerId = null; }
+    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
+  });
+  window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false); });
   // keyboard
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
@@ -364,10 +391,11 @@ function bindInput() {
     const onControl = tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
     switch (e.code) {
       case 'Space':
+        if (onControl) break; // a focused button handles its own Space activation
         if (overlay === 'end' || overlay === 'final') {
           advanceOverlay();
           e.preventDefault();
-        } else if (!onControl) {
+        } else {
           if (isPlaying() && match.phase === 'slide') sweepHeld = true;
           e.preventDefault();
         }
@@ -384,7 +412,8 @@ function bindInput() {
       case 'Escape':
         if (overlay === 'none' || overlay === 'pause') {
           paused = overlay === 'none';
-          sweepHeld = false; mouseSweep = false; fast = false; sfx.sweep(false);
+          sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false;
+          touchAiming = false; touchPointerId = null; sfx.sweep(false);
           showOverlay(paused ? 'pause' : 'none');
         }
         break;
@@ -435,7 +464,7 @@ function bindInput() {
   $('#touch-pause').addEventListener('click', () => {
     if (overlay !== 'none') return;
     paused = true;
-    sweepHeld = false; mouseSweep = false; fast = false; touchAiming = false; touchPointerId = null;
+    sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null;
     sfx.sweep(false);
     showOverlay('pause');
   });
@@ -446,14 +475,25 @@ function update(dt) {
     if (mode === 'ai' && match.currentTeam === 'gold') {
       aiDelay += dt;
       preview = null;
-      if (aiDelay > 0.8) {
+      // the search runs a slice of candidates per frame, so no single frame stalls on 100+ traces
+      if (!aiPlan) aiPlan = { list: Match.aiCandidates(), i: 0, best: null, bestScore: -Infinity };
+      for (let n = 0; n < 16 && aiPlan.i < aiPlan.list.length; n++, aiPlan.i++) {
+        const cand = aiPlan.list[aiPlan.i];
+        const score = Match.aiScore(match, cand);
+        if (score > aiPlan.bestScore) { aiPlan.bestScore = score; aiPlan.best = cand; }
+      }
+      if (aiPlan.i >= aiPlan.list.length && aiDelay > 0.8) {
+        const shot = Match.finishAiShot(match, aiPlan.best);
+        aiPlan = null;
         aiDelay = 0;
-        aiTakeShot(match);
+        match.shot = shot;
+        match.deliver({ noVariance: true });
         trail = [{ x: match.shot.x, y: SHEET.releaseY }];
         if (sfx.unlocked) sfx.resume();
         sfx.release();
       }
     } else {
+      aiPlan = null;
       computePreview();
     }
   } else if (match.phase === 'slide') {
@@ -462,10 +502,12 @@ function update(dt) {
     const canSweep = mode === 'two' || match.currentTeam === 'red';
     const holdingSweep = (sweepHeld || mouseSweep) && canSweep;
     let sweptThisFrame = false;
+    let frameImpact = 0;
     while (accum >= PHYS.dt) {
       accum -= PHYS.dt;
       match.step(PHYS.dt, holdingSweep);
       if (match.sweeping) sweptThisFrame = true;
+      if (match.stepImpact > frameImpact) frameImpact = match.stepImpact;
       if (match.phase !== 'slide') break;
     }
     // record trail
@@ -480,13 +522,16 @@ function update(dt) {
         }
       }
     }
-    if (match.lastImpact < lastImpactPlayed) lastImpactPlayed = 0; // a new delivery resets the peak
-    if (match.lastImpact > 0.6 && match.lastImpact > lastImpactPlayed * 1.25) {
-      lastImpactPlayed = match.lastImpact;
-      sfx.hit(match.lastImpact);
+    // every solid contact of this frame is heard, with a short cooldown so a rattle does not buzz
+    if (frameImpact > 0.6) {
+      const nowMs = performance.now();
+      if (nowMs - lastImpactPlayed > 110) {
+        lastImpactPlayed = nowMs;
+        sfx.hit(frameImpact);
+      }
     }
     sfx.sweep(sweptThisFrame);
-    if (match.phase !== 'slide') { sfx.sweep(false); fast = false; sweepHeld = false; mouseSweep = false; }
+    if (match.phase !== 'slide') { sfx.sweep(false); fast = false; sweepHeld = false; mouseSweep = false; sweepPointerId = null; }
     if (match.phase === 'endOver') { updateEndCard(); showOverlay('end'); }
     if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   }

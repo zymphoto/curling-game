@@ -9,7 +9,7 @@
 </head>
 <body>
   <div id="app">
-    <canvas id="rink" role="img" aria-label="Curling sheet, viewed from above the house"></canvas>
+    <canvas id="rink" role="application" aria-label="Curling sheet, viewed from above the house"></canvas>
     <header id="scoreboard">
       <div class="team red" id="team-red">
         <span class="team-name">Frostwick</span>
@@ -41,13 +41,13 @@
     </div>
     <section id="title-screen" class="overlay">
       <h1>Aurora Bonspiel</h1>
-      <p class="tagline">Curl beneath the northern lights: four ends, eight stones a side, and every sweep brings you closer to the button.</p>
+      <p class="tagline">Under the aurora, sweep to carry the stone farther with a gentler curl.</p>
       <div class="difficulty" id="difficulty">
         <button class="diff" data-difficulty="club" aria-pressed="false">Club Night</button>
         <button class="diff active" data-difficulty="provincial" aria-pressed="true">Provincial</button>
         <button class="diff" data-difficulty="world" aria-pressed="false">World Tour</button>
       </div>
-      <button id="start-ai" class="primary">Start vs AI</button>
+      <button id="start-ai" class="primary">Play against AI</button>
       <button id="start-two">Two players</button>
       <p class="keys">Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune · Q/E curl · G guide · F fast-forward · M mute/unmute · Esc pause</p>
     </section>

@@ -36,10 +36,14 @@ export class Match {
     this.winner = null;
     this.sweeping = false;
     this.lastImpact = 0;
+    this.stepImpact = 0;
     this.nextId = 1;
+    this.deliveredId = null;
   }
 
   start() {
+    // a restarted seeded match replays the same draw
+    this.rng = makeRng(this.seed);
     this.scores = { red: [], gold: [] };
     this.endNumber = 1;
     this.stones = [];
@@ -48,7 +52,9 @@ export class Match {
     this.winner = null;
     this.lastEnd = null;
     this.lastImpact = 0;
+    this.stepImpact = 0;
     this.nextId = 1;
+    this.deliveredId = null;
     // the draw decides who has the hammer in the first end
     this.hammer = this.rng() < 0.5 ? 'red' : 'gold';
     this.beginEnd();
@@ -61,6 +67,8 @@ export class Match {
     this.stamina = 1;
     this.sweeping = false;
     this.lastImpact = 0;
+    this.stepImpact = 0;
+    this.deliveredId = null;
     this.phase = 'aim';
     this.currentTeam = this.throwIndex % 2 === 0 ? other(this.hammer) : this.hammer;
     this.shot = { x: 0, weight: 0.46, spin: 1 };
@@ -71,24 +79,26 @@ export class Match {
       : `${endLabel(this.endNumber)} · ${teamName} to throw`;
   }
 
-  deliver() {
+  deliver({ noVariance = false } = {}) {
     if (this.phase !== 'aim') return;
-    let x = Math.max(-(SHEET.halfWidth - 0.4), Math.min(SHEET.halfWidth - 0.4, this.shot.x));
-    const err = (this.rng() - 0.5) * PHYS.releaseVariance;
+    // every input path already clamps the line to ±1.6 m, so the delivery uses the same limit
+    const x = Math.max(-1.6, Math.min(1.6, this.shot.x));
     const speed = speedFromWeight(this.shot.weight);
     const stone = createStone(this.nextId++, this.currentTeam, x, SHEET.releaseY, 0, speed, this.shot.spin);
-    // apply release error to speed (angle-free)
-    stone.vy += err;
+    // the AI's look-ahead is deterministic, so its delivery skips the human release error
+    if (!noVariance) stone.vy += (this.rng() - 0.5) * PHYS.releaseVariance;
     this.stones.push(stone);
+    this.deliveredId = stone.id;
     this.phase = 'slide';
     this.sweeping = false;
     this.lastImpact = 0;
+    this.stepImpact = 0;
   }
 
   step(dt, sweepHeld) {
     if (this.phase !== 'slide') return;
-    // The delivered stone is the newest one, whether or not it is still in play.
-    const activeStone = this.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
+    // The broom only ever belongs to the stone that was delivered this turn.
+    const activeStone = this.stones.find(s => s.id === this.deliveredId) || null;
     const activeSpeed = activeStone && activeStone.live && activeStone.moving ? Math.hypot(activeStone.vx, activeStone.vy) : 0;
     // A broom only bites while the delivered stone is sliding through the speed band where sweeping helps.
     const effective = sweepEffectAt(activeSpeed) > 0;
@@ -111,6 +121,7 @@ export class Match {
     for (const s of this.stones) s.sweeping = false;
     if (activeStone && this.sweeping) activeStone.sweeping = true;
     const impact = stepWorld(this.stones, dt, this.ice, this.sweeping ? 1 : 0);
+    this.stepImpact = impact;
     if (impact > 0) this.lastImpact = Math.max(this.lastImpact, impact);
     const moving = this.stones.some(s => s.moving);
     if (!moving) {
@@ -125,6 +136,8 @@ export class Match {
         this.stamina = 1;
         this.sweeping = false;
         this.lastImpact = 0;
+        this.stepImpact = 0;
+        this.deliveredId = null;
         this.shot = { x: 0, weight: 0.46, spin: 1 };
         const teamName = TEAMS[this.currentTeam].name;
         this.message = `${endLabel(this.endNumber)} · ${teamName} to throw`;
@@ -223,61 +236,88 @@ export class Match {
   }
 
   // AI utilities
-  static chooseAiShot(match) {
-    const xs = [-1.4, -1.05, -0.7, -0.35, 0, 0.35, 0.7, 1.05, 1.4];
-    const ws = [0.42, 0.48, 0.55, 0.70, 0.80, 0.88];
-    const spins = [1, -1];
-    const diff = DIFFICULTY[match.difficulty];
-    let bestScore = -Infinity;
-    let best = null;
+  static aiCandidates() {
+    // seven lines, eight weights (guards through big takeouts), both curls
+    const xs = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2];
+    const ws = [0.24, 0.32, 0.42, 0.48, 0.55, 0.70, 0.80, 0.88];
+    const out = [];
     for (const x of xs) {
       for (const w of ws) {
-        for (const spin of spins) {
-          const shot = { x, spin, speed: speedFromWeight(w), sweep: 0 };
-          const pred = traceShot(match.stones, shot, match.ice, { team: match.currentTeam });
-          // evaluate against the same house rules as the match
-          const far = SHEET.farTee;
-          let score = 0;
-          const finalStones = pred.final.map(s => ({ ...s, live: true }));
-          const result = Match.evaluateStones(finalStones);
-          const own = match.currentTeam;
-          const opp = other(own);
-          if (result.team === own) score += 2.2 + result.points * 1.4;
-          else if (result.team === opp) score -= 2.2 + result.points * 1.4;
-          for (const s of finalStones) {
-            const d = Math.hypot(s.x, s.y - far);
-            if (d > SHEET.ring12 + SHEET.stoneRadius) continue;
-            const contrib = 0.25 + 0.5 / (0.5 + d);
-            if (s.team === own) {
-              score += contrib;
-              if (s.id === 'trace') score += 0.35;
-            } else {
-              score -= contrib;
-            }
-          }
-          // small penalty for leaving the delivered stone out of play
-          if (!finalStones.some(s => s.id === 'trace')) score -= 0.6;
-          if (score > bestScore) {
-            bestScore = score;
-            best = { x, weight: w, spin };
-          }
-        }
+        for (const spin of [1, -1]) out.push({ x, weight: w, spin });
       }
     }
+    return out;
+  }
+
+  // Score one candidate shot by tracing it and reading the house it leaves.
+  static aiScore(match, cand) {
+    const shot = { x: cand.x, spin: cand.spin, speed: speedFromWeight(cand.weight), sweep: 0 };
+    let pred = traceShot(match.stones, shot, match.ice, { team: match.currentTeam });
+    // a draw that stops short of the hog line is swept in: trace those candidates again with the broom
+    const tr = pred.final.find(s => s.id === 'trace');
+    if (!tr || tr.y < SHEET.farHog) {
+      const swept = traceShot(match.stones, { ...shot, sweep: 1 }, match.ice, { team: match.currentTeam });
+      const tr2 = swept.final.find(s => s.id === 'trace');
+      if (tr2 && tr2.y >= SHEET.farHog) pred = swept;
+    }
+    // evaluate against the same house rules as the match
+    const far = SHEET.farTee;
+    let score = 0;
+    const finalStones = pred.final.map(s => ({ ...s, live: true }));
+    const result = Match.evaluateStones(finalStones);
+    const own = match.currentTeam;
+    const opp = other(own);
+    if (result.team === own) score += 2.2 + result.points * 1.4;
+    else if (result.team === opp) score -= 2.2 + result.points * 1.4;
+    for (const s of finalStones) {
+      const d = Math.hypot(s.x, s.y - far);
+      if (d > SHEET.ring12 + SHEET.stoneRadius) continue;
+      const contrib = 0.25 + 0.5 / (0.5 + d);
+      if (s.team === own) {
+        score += contrib;
+        if (s.id === 'trace') score += 0.35;
+      } else {
+        score -= contrib;
+      }
+    }
+    // a front guard between the hog line and the house is worth a little
+    for (const s of finalStones) {
+      if (s.y > SHEET.farHog && s.y < far - 0.2 && Math.abs(s.x) < SHEET.halfWidth) {
+        score += s.team === own ? 0.16 : -0.1;
+      }
+    }
+    // small penalty for leaving the delivered stone out of play
+    if (!finalStones.some(s => s.id === 'trace')) score -= 0.6;
+    return score;
+  }
+
+  // Turn the best candidate into the shot the AI actually delivers, with the difficulty's error.
+  static finishAiShot(match, best) {
     if (!best) return { x: 0, weight: 0.55, spin: 1 };
+    const diff = DIFFICULTY[match.difficulty];
+    const shot = { x: best.x, weight: best.weight, spin: best.spin };
     // apply difficulty errors (angleError in degrees → metres approx)
     const angleErrMetres = diff.angleError * 0.49;
-    best.x += (match.rng() - 0.5) * 2 * angleErrMetres;
-    best.weight += (match.rng() - 0.5) * 2 * diff.weightError;
-    // clamp
-    best.x = Math.max(-1.5, Math.min(1.5, best.x));
-    best.weight = Math.max(0.05, Math.min(1, best.weight));
-    return best;
+    shot.x += (match.rng() - 0.5) * 2 * angleErrMetres;
+    shot.weight += (match.rng() - 0.5) * 2 * diff.weightError;
+    shot.x = Math.max(-1.5, Math.min(1.5, shot.x));
+    shot.weight = Math.max(0.05, Math.min(1, shot.weight));
+    return shot;
+  }
+
+  static chooseAiShot(match) {
+    let best = null;
+    let bestScore = -Infinity;
+    for (const cand of Match.aiCandidates()) {
+      const score = Match.aiScore(match, cand);
+      if (score > bestScore) { bestScore = score; best = cand; }
+    }
+    return Match.finishAiShot(match, best);
   }
 
   static aiTakeShot(match) {
     match.shot = Match.chooseAiShot(match);
-    match.deliver();
+    match.deliver({ noVariance: true });
   }
 }
 export function aiTakeShot(match) { Match.aiTakeShot(match); }

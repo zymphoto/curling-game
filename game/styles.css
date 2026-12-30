@@ -37,6 +37,7 @@ html, body {
 .overlay {
   position: absolute;
   inset: 0;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -314,5 +315,8 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
   .overlay h2 { font-size: 1.5rem; }
   .tagline { padding: 0 0.5rem; font-size: 0.95rem; }
   .keys { font-size: 0.7rem; padding: 0 0.5rem; }
-  #touch-controls { bottom: 3.4rem; }
+  #touch-controls { bottom: 3.7rem; }
+  .ends-table { max-width: 94vw; overflow-x: auto; }
+  .ends-table th, .ends-table td { padding: 0.18rem 0.32rem; font-size: 0.78rem; }
+  .ends-table td.team { padding-right: 0.45rem; }
 }

@@ -86,43 +86,49 @@ export function stepWorld(stones, dt, ice, sweep) {
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
       const minDist = 2 * SHEET.stoneRadius;
-      if (dist < minDist && dist > 0) {
-        const nx = dx / dist;
-        const ny = dy / dist;
-        // relative velocity
-        const rvx = b.vx - a.vx;
-        const rvy = b.vy - a.vy;
-        const relNorm = rvx * nx + rvy * ny;
-        if (relNorm > 0) continue; // moving apart: no impulse and no separation nudge
-        // separate only stones that are approaching or resting in contact
+      if (dist < minDist) {
+        // exactly coincident stones are pushed apart along x rather than skipped
+        const nx = dist > 1e-9 ? dx / dist : 1;
+        const ny = dist > 1e-9 ? dy / dist : 0;
+        // always separate overlapping stones, even a pair that is already drifting apart
         const overlap = minDist - dist;
         a.x -= nx * overlap / 2;
         a.y -= ny * overlap / 2;
         b.x += nx * overlap / 2;
         b.y += ny * overlap / 2;
-        if (-relNorm > maxImpact) maxImpact = -relNorm;
-        const e = PHYS.restitution;
-        const jImpulse = -(1 + e) * relNorm / 2; // equal mass
-        const impX = jImpulse * nx;
-        const impY = jImpulse * ny;
-        a.vx -= impX;
-        a.vy -= impY;
-        b.vx += impX;
-        b.vy += impY;
-        // tangential friction damping
-        const tx = -ny;
-        const ty = nx;
-        const relTan = rvx * tx + rvy * ty;
-        a.vx += relTan * PHYS.stoneFriction * tx / 2;
-        a.vy += relTan * PHYS.stoneFriction * ty / 2;
-        b.vx -= relTan * PHYS.stoneFriction * tx / 2;
-        b.vy -= relTan * PHYS.stoneFriction * ty / 2;
-        // a stone that touches a stone already across the hog line is in play as well
-        if (a.crossedHog) b.crossedHog = true;
-        if (b.crossedHog) a.crossedHog = true;
-        // A sub-threshold impulse must not leave stale velocity on a resting stone.
-        if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true; else { a.vx = 0; a.vy = 0; }
-        if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true; else { b.vx = 0; b.vy = 0; }
+        // relative velocity
+        const rvx = b.vx - a.vx;
+        const rvy = b.vy - a.vy;
+        const relNorm = rvx * nx + rvy * ny;
+        if (relNorm <= 0) { // approaching or resting in contact: an impulse and a little friction
+          if (-relNorm > maxImpact) maxImpact = -relNorm;
+          const e = PHYS.restitution;
+          const jImpulse = -(1 + e) * relNorm / 2; // equal mass
+          const impX = jImpulse * nx;
+          const impY = jImpulse * ny;
+          a.vx -= impX;
+          a.vy -= impY;
+          b.vx += impX;
+          b.vy += impY;
+          // tangential friction damping
+          const tx = -ny;
+          const ty = nx;
+          const relTan = rvx * tx + rvy * ty;
+          a.vx += relTan * PHYS.stoneFriction * tx / 2;
+          a.vy += relTan * PHYS.stoneFriction * ty / 2;
+          b.vx -= relTan * PHYS.stoneFriction * tx / 2;
+          b.vy -= relTan * PHYS.stoneFriction * ty / 2;
+          // a stone that touches a stone already across the hog line is in play as well
+          if (a.crossedHog) b.crossedHog = true;
+          if (b.crossedHog) a.crossedHog = true;
+          // A sub-threshold impulse must not leave stale velocity on a resting stone.
+          if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true; else { a.vx = 0; a.vy = 0; }
+          if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true; else { b.vx = 0; b.vy = 0; }
+        }
+        // separation can push a stone over a board: retire it at once, not later in the step
+        if (!isInPlay(a)) retire(a);
+        if (!isInPlay(b)) retire(b);
+        if (!a.live) break;
       }
     }
   }

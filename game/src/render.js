@@ -35,16 +35,18 @@ export class Renderer {
   }
 
   updateCamera(match, dt) {
-    // Narrow screens keep the sheet clear of the compact gauge on the right.
+    // The gauge sits on the right, so the sheet only gets the width the gauge leaves free.
     const narrow = this.w < 720;
-    const houseScale = Math.min(this.h * 0.8 / 8.2, this.w * (narrow ? 0.52 : 0.78) / (SHEET.halfWidth * 2));
-    const slideScale = Math.min(this.h * 0.8 / 10.5, this.w * (narrow ? 0.52 : 0.72) / (SHEET.halfWidth * 2));
+    const gauge = narrow ? 0 : this.w <= 900 ? 200 : 244;
+    const clearW = narrow ? this.w * 0.52 : Math.max(this.w * 0.35, this.w - 2 * gauge);
+    const houseScale = Math.min(this.h * 0.8 / 8.2, clearW / (SHEET.halfWidth * 2));
+    const slideScale = Math.min(this.h * 0.8 / 10.5, clearW * 0.92 / (SHEET.halfWidth * 2));
     let ty;
     let ts;
     if (match.phase === 'slide') {
       // Follow the delivered stone; if it leaves play, follow the fastest stone still moving.
       const delivered = match.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
-      let stone = delivered && delivered.live ? delivered : null;
+      let stone = delivered && delivered.live && delivered.moving ? delivered : null;
       if (!stone) {
         const movers = match.stones.filter(s => s.live && s.moving);
         stone = movers.length ? movers.reduce((a, b) => (Math.hypot(a.vx, a.vy) >= Math.hypot(b.vx, b.vy) ? a : b)) : { y: 22.4 };
@@ -74,6 +76,7 @@ export class Renderer {
     this.drawTrail(trail);
     if (preview && match.phase === 'aim') this.drawGuide(preview, match);
     this.drawStones(match.stones);
+    if (preview && match.phase === 'aim') this.drawGuideLabel(preview, match);
     if (sweep && sweep.active) this.drawSweep(match, sweep);
     this.drawVignette();
     ctx.restore();
@@ -298,6 +301,31 @@ export class Renderer {
     ctx.stroke();
     ctx.restore();
   }
+  // The traced line is the unswept path, so say so right where it ends (drawn above the stones).
+  drawGuideLabel(preview, match) {
+    if (!preview || !preview.path || preview.path.length < 2) return;
+    const team = TEAMS[match.currentTeam] || TEAMS.red;
+    const ctx = this.ctx;
+    const last = this.toScreen(preview.path[preview.path.length - 1].x, preview.path[preview.path.length - 1].y);
+    ctx.save();
+    ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const text = 'No sweep';
+    const tw = ctx.measureText(text).width;
+    const above = last.y - SHEET.stoneRadius * this.cam.scale - 12;
+    const ty = above < 14 ? last.y + SHEET.stoneRadius * this.cam.scale + 16 : above;
+    // a dark pill keeps the label readable over the rings and the stones
+    ctx.fillStyle = 'rgba(4,18,27,0.82)';
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(last.x - tw / 2 - 6, ty - 9, tw + 12, 18, 9);
+    else ctx.rect(last.x - tw / 2 - 6, ty - 9, tw + 12, 18);
+    ctx.fill();
+    ctx.fillStyle = team.light;
+    ctx.fillText(text, last.x, ty + 0.5);
+    ctx.restore();
+  }
+
   drawStones(stones) {
     const ctx = this.ctx;
     const r = SHEET.stoneRadius * this.cam.scale;

@@ -32,7 +32,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
 | Touch | Drag to aim, lift to deliver, hold to sweep; on-screen buttons switch curl and pause |
 | G | Toggle the aim guide (predicted path) |
-| F | Fast-forward the slide |
+| F (hold) | Fast-forward the slide |
 | M | Mute / unmute |
 | Esc | Pause and resume |
 | Enter / Space | Continue from an end card or the final card |
@@ -52,13 +52,13 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | ![Aim view](screenshots/2-aim.jpg) Aiming at the house, guide on | ![Title screen](screenshots/3-title.jpg) Title screen |
 | ![Final card](screenshots/4-final.jpg) Final card | |
 
-`screenshots/` holds four real 1280x800 captures of the game running in Chromium; `shots.json` lists the query string each one was taken with (`?demo=sweep`, `?demo=aim`, `?seed=101`, `?demo=final`). The demo queries drop the game straight into a posed scene — a stone sweeping into the house, a mid-match aim, a finished game — which is how the captures were made.
+`screenshots/` holds four real 1280x800 captures of the game running in Chromium; `shots.json` lists the query string each one was taken with (`?demo=sweep&seed=20261230`, `?demo=aim&seed=4242`, `?seed=101`, `?demo=final&seed=101`). The demo queries drop the game straight into a posed scene — a stone sweeping into the house, a mid-match aim, a finished game — which is how the captures were made.
 
 ## How it works
 
 - `game/src/config.js` - sheet geometry (2.375 m half width, 21.9456 m far hog line, 28.3464 m tee, 30.1752 m back line), physics constants, the weight-to-release-speed table, teams, difficulty settings.
 - `game/src/physics.js` - the stone simulation at 120 Hz: ice-dependent deceleration, curl acceleration perpendicular to travel, sweep that cuts deceleration and curl while the stone is fast, equal-mass stone collisions with restitution and tangential friction, and the sheet boundary (a stone touching a side board or crossing the back line leaves play at once). `traceShot` runs the same simulation on clones to predict a shot for the guide and for the AI.
-- `game/src/game.js` - the match: ends, hammer, throw order, sweeping stamina, house scoring with blank ends and tied closest stones, extra ends, and the AI, which traces 108 candidate shots (nine lines, six weights, both curls), scores the resulting house and then adds an error that depends on the difficulty.
+- `game/src/game.js` - the match: ends, hammer, throw order, sweeping stamina, house scoring with blank ends and tied closest stones, extra ends, and the AI, which scores a grid of candidate shots (seven lines, eight weights from guards to big takeouts, both curls), sweeps short draws in, rewards a front guard a little, and then adds an error that depends on the difficulty. The search is spread over several frames so it never stalls the game.
 - `game/src/render.js` - the canvas renderer: night sky and aurora, the sheet seen from above with hog line, tee line, back line and the rings, stones with their handles and rotation, the aim guide, the brush trail and the sweeping glow. The camera follows the delivered stone and settles on the house when it stops.
 - `game/src/main.js` - DOM wiring, input, the requestAnimationFrame loop, WebAudio sound (release, collisions, sweeping noise, chimes) and the HUD.
 - `game/index.html`, `game/styles.css` - the page and the theme.
