@@ -12,9 +12,9 @@
 //
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
@@ -26,8 +26,28 @@ const srcShots = resolve(here, 'screenshots');
 // Never let a misconfigured output directory delete the source tree it is meant to copy.
 const outGame = resolve(out, 'game');
 const outShots = resolve(out, 'screenshots');
-if (outGame === srcGame || outGame.startsWith(srcGame + '/') || srcGame.startsWith(outGame + '/') ||
-    outShots === srcShots || outShots.startsWith(srcShots + '/') || srcShots.startsWith(outShots + '/')) {
+// Resolve symlinks before comparing, so an output path that is an alias of this repository cannot slip past the guard.
+function canonical(path: string): string {
+  let tail = '';
+  let head = resolve(path);
+  for (;;) {
+    try {
+      return join(realpathSync(head), tail);
+    } catch {
+      const up = resolve(head, '..');
+      if (up === head) return join(head, tail);
+      tail = join(head.slice(up.length).replace(/^[\\/]+/, ''), tail);
+      head = up;
+    }
+  }
+}
+function overlaps(a: string, b: string): boolean {
+  const rel = relative(a, b);
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+}
+const realOut = canonical(out);
+if (overlaps(realOut, canonical(srcGame)) || overlaps(canonical(srcGame), realOut) ||
+    overlaps(realOut, canonical(srcShots)) || overlaps(canonical(srcShots), realOut)) {
   console.error(`main.ts: refusing output directory ${out}: it overlaps the source game/ or screenshots/ tree`);
   process.exit(1);
 }

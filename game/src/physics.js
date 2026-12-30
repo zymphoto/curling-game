@@ -117,6 +117,9 @@ export function stepWorld(stones, dt, ice, sweep) {
         a.vy += relTan * PHYS.stoneFriction * ty / 2;
         b.vx -= relTan * PHYS.stoneFriction * tx / 2;
         b.vy -= relTan * PHYS.stoneFriction * ty / 2;
+        // a stone that touches a stone already across the hog line is in play as well
+        if (a.crossedHog) b.crossedHog = true;
+        if (b.crossedHog) a.crossedHog = true;
         if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true;
         if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true;
       }

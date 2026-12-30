@@ -30,6 +30,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Left / Right, Up / Down | Fine-tune line and weight from the keyboard |
 | Q / E | Curl left / curl right |
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
+| Touch | Drag to aim, lift to deliver, hold to sweep |
 | G | Toggle the aim guide (predicted path) |
 | F | Fast-forward the slide |
 | M | Mute / unmute |
@@ -39,9 +40,9 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 ## Rules
 
 - Four ends, eight stones per team, alternating delivery, the team without the hammer throws first.
-- A stone has to come to rest past the far hog line and inside the side boards; anything short of the hog line, off the side or past the back line is removed from play.
-- Only stones inside the 12-foot ring (or biting it) score. The team with the stone closest to the button scores one point for every stone it has closer than the opponent's best; if the two closest stones are tied, or nothing scores, the end is blank and the hammer stays put.
-- The hammer passes to the team that did not score. A tie after four ends goes to extra ends, up to four.
+- A delivered stone has to cross the far hog line completely, or strike a stone already in play; once it is in play it stays in play even if it is knocked back behind the hog line. A stone that never crosses the hog, touches a side board or crosses the back line is removed at once.
+- Only stones inside the 12-foot ring (or biting it) score. The team with the stone closest to the button scores one point for every stone it has closer than the opponent's best. If the two closest stones tie, the next closest stone decides which team is shot; if only those two tied stones are in the house, the end is blank and the hammer stays put.
+- The hammer passes to the team that did not score. A tie after four ends goes to extra ends, up to four; a match still level after the fourth extra end is recorded as a tie.
 - The game uses a simplified rule set: there is no free-guard-zone restriction on the first stones of an end.
 
 ## Screenshots
@@ -51,7 +52,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | ![Aim view](screenshots/2-aim.jpg) Aiming at the house, guide on | ![Title screen](screenshots/3-title.jpg) Title screen |
 | ![Final card](screenshots/4-final.jpg) Final card | |
 
-`screenshots/` holds four real 1280x800 captures of the game running in Chromium; `shots.json` lists the query string each one was taken with (`?demo=sweep`, `?demo=aim`, `?seed=101`, `?demo=final`). The demo queries drop the game straight into a posed scene - a stone sweeping into the house, a mid-match aim, a finished game - which is how the captures were made.
+`screenshots/` holds four real 1280x800 captures of the game running in Chromium; `shots.json` lists the query string each one was taken with (`?demo=sweep`, `?demo=aim`, `?seed=101`, `?demo=final`). The demo queries drop the game straight into a posed scene — a stone sweeping into the house, a mid-match aim, a finished game — which is how the captures were made.
 
 ## How it works
 

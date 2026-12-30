@@ -158,7 +158,7 @@ export class Renderer {
       ctx.stroke();
       ctx.strokeStyle = COLORS.boardEdge;
       ctx.lineWidth = 1;
-      const innerX = side * (SHEET.halfWidth + 0.1);
+      const innerX = side * SHEET.halfWidth;
       const pInStart = this.toScreen(innerX, yb);
       const pInEnd = this.toScreen(innerX, yt);
       ctx.beginPath();
@@ -256,24 +256,37 @@ export class Renderer {
     }
     ctx.stroke();
     ctx.setLineDash([]);
-    // last point circle
+    // where the shot ends: a ring when the stone stays in play, a cross when it leaves the sheet
     const last = this.toScreen(preview.path[preview.path.length - 1].x, preview.path[preview.path.length - 1].y);
-    ctx.beginPath();
-    ctx.arc(last.x, last.y, SHEET.stoneRadius * this.cam.scale, 0, Math.PI * 2);
+    const stays = preview.final.some(s => s.id === 'trace');
     ctx.strokeStyle = team.light;
     ctx.lineWidth = 2;
     ctx.globalAlpha = 0.9;
+    ctx.beginPath();
+    if (stays) {
+      ctx.arc(last.x, last.y, SHEET.stoneRadius * this.cam.scale, 0, Math.PI * 2);
+    } else {
+      const k = 7;
+      ctx.moveTo(last.x - k, last.y - k);
+      ctx.lineTo(last.x + k, last.y + k);
+      ctx.moveTo(last.x + k, last.y - k);
+      ctx.lineTo(last.x - k, last.y + k);
+    }
     ctx.stroke();
-    // release cross
+    // the release point is below the house view: mark the line where the shot enters the sheet
     const cross = this.toScreen(match.shot.x, SHEET.releaseY);
-    ctx.strokeStyle = team.light;
-    ctx.lineWidth = 2;
-    ctx.globalAlpha = 0.9;
     ctx.beginPath();
-    ctx.moveTo(cross.x - 6, cross.y);
-    ctx.lineTo(cross.x + 6, cross.y);
-    ctx.moveTo(cross.x, cross.y - 6);
-    ctx.lineTo(cross.x, cross.y + 6);
+    if (cross.y < this.h - 6) {
+      ctx.moveTo(cross.x - 6, cross.y);
+      ctx.lineTo(cross.x + 6, cross.y);
+      ctx.moveTo(cross.x, cross.y - 6);
+      ctx.lineTo(cross.x, cross.y + 6);
+    } else {
+      const by = this.h - 44;
+      ctx.moveTo(cross.x - 7, by - 7);
+      ctx.lineTo(cross.x, by);
+      ctx.lineTo(cross.x + 7, by - 7);
+    }
     ctx.stroke();
     ctx.restore();
   }

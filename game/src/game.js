@@ -49,10 +49,8 @@ export class Match {
     this.lastEnd = null;
     this.lastImpact = 0;
     this.nextId = 1;
-    // draw-off
+    // the draw decides who has the hammer in the first end
     this.hammer = this.rng() < 0.5 ? 'red' : 'gold';
-    const hammerTeam = TEAMS[this.hammer].name;
-    this.message = `${hammerTeam} wins draw-off and takes hammer`;
     this.beginEnd();
   }
 
@@ -68,7 +66,9 @@ export class Match {
     this.shot = { x: 0, weight: 0.46, spin: 1 };
     this.lastEnd = null;
     const teamName = TEAMS[this.currentTeam].name;
-    this.message = `${endLabel(this.endNumber)} · ${teamName} to throw`;
+    this.message = this.endNumber === 1
+      ? `End 1 · ${teamName} to throw · ${TEAMS[this.hammer].name} won the draw for hammer`
+      : `${endLabel(this.endNumber)} · ${teamName} to throw`;
   }
 
   deliver() {
@@ -212,8 +212,21 @@ export class Match {
       if (s.team === 'red') redBest = Math.min(redBest, s.dist);
       else goldBest = Math.min(goldBest, s.dist);
     }
+    // A tie for closest is broken by the next closest stone (the measuring rule): that team is
+    // shot, and scores its tied stone plus any stone closer than the opponent's next stone.
     if (Math.abs(redBest - goldBest) < 1e-4) {
-      return { team: null, points: 0, blank: true, dist: Math.min(redBest, goldBest) };
+      const tieDist = Math.min(redBest, goldBest);
+      const rest = house.filter(s => s.dist > tieDist + 1e-4);
+      if (rest.length === 0) return { team: null, points: 0, blank: true, dist: tieDist };
+      const team = rest[0].team;
+      const opp = team === 'red' ? 'gold' : 'red';
+      let oppNext = Infinity;
+      for (const s of rest) { if (s.team === opp) { oppNext = s.dist; break; } }
+      let points = 1;
+      for (const s of rest) {
+        if (s.team === team && s.dist < oppNext - 1e-9) points++;
+      }
+      return { team, points, blank: false, dist: tieDist };
     }
     const team = redBest < goldBest ? 'red' : 'gold';
     const oppDist = team === 'red' ? goldBest : redBest;
@@ -282,5 +295,4 @@ export class Match {
     match.deliver();
   }
 }
-export function chooseAiShot(match) { return Match.chooseAiShot(match); }
 export function aiTakeShot(match) { Match.aiTakeShot(match); }

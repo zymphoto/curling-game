@@ -27,6 +27,7 @@ html, body {
   display: block;
   width: 100%;
   height: 100%;
+  touch-action: none;
 }
 
 [hidden] {
@@ -106,6 +107,26 @@ html, body {
 .ends li.current { box-shadow: inset 0 0 0 1px var(--accent); }
 .ends li.extra { background: rgba(110, 231, 216, 0.10); }
 
+/* Banner */
+.banner {
+  position: absolute;
+  top: 4.3rem;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92vw;
+  padding: 0.28rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(10, 26, 38, 0.78);
+  border: 1px solid rgba(143, 169, 189, 0.22);
+  color: var(--text);
+  font-size: 0.85rem;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
 /* Gauge */
 #gauge {
   position: absolute;
@@ -133,7 +154,7 @@ html, body {
   height: 220px;
   width: 12px;
   background: var(--muted);
-  margin: 0 auto;
+  margin: 0 auto 12px;
 }
 
 .gauge-fill {
@@ -208,12 +229,29 @@ button.primary:hover, button.primary:focus-visible {
 /* Hint */
 #hint {
   position: absolute;
-  bottom: 1rem;
+  bottom: 0.9rem;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 0.9rem;
-  color: var(--muted);
+  padding: 0.2rem 0.8rem;
+  border-radius: 999px;
+  background: rgba(10, 26, 38, 0.72);
+  font-size: 0.86rem;
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
 }
+#hint:empty { display: none; }
+
+/* Final scorecard */
+.ends-table { margin: 0.2rem auto 1.1rem; }
+.ends-table table { border-collapse: collapse; margin: 0 auto; font-variant-numeric: tabular-nums; }
+.ends-table th, .ends-table td { padding: 0.24rem 0.66rem; text-align: center; }
+.ends-table th { font-size: 0.7rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); border-bottom: 1px solid rgba(143, 169, 189, 0.24); }
+.ends-table td { font-size: 0.92rem; color: var(--text); border-bottom: 1px solid rgba(143, 169, 189, 0.1); }
+.ends-table td.team { text-align: left; font-weight: 600; padding-right: 1rem; }
+.ends-table tr.red td.team { color: #ef8d7f; }
+.ends-table tr.gold td.team { color: #f5c869; }
+.ends-table td.total { font-weight: 700; }
 
 /* Responsive */
 @media (max-width: 900px) {
@@ -222,11 +260,12 @@ button.primary:hover, button.primary:focus-visible {
 }
 
 
+
 /* Polish */
 .overlay h1 { font-size: 3.2rem; margin: 0; letter-spacing: 0.02em; }
 .overlay h2 { font-size: 2rem; margin: 0; }
 .tagline { color: var(--muted); max-width: 620px; text-align: center; margin: 0; line-height: 1.5; }
-.keys { color: var(--muted); font-size: 0.78rem; max-width: 760px; text-align: center; margin: 0.4rem 0 0; }
+.keys { color: var(--muted); font-size: 0.74rem; max-width: 900px; text-align: center; margin: 0.4rem 0 0; }
 .difficulty { display: flex; gap: 0.5rem; }
 .diff { background: transparent; box-shadow: inset 0 0 0 1px rgba(143, 169, 189, 0.4); font-size: 0.85rem; }
 .diff.active { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
@@ -240,3 +279,19 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
 .gauge-bands span:nth-child(4) { bottom: 53%; }
 .gauge-bands span:nth-child(5) { bottom: 66%; }
 .gauge-bands span:nth-child(6) { bottom: 86%; }
+
+/* Narrow screens: kept last so these sizes win over the base type rules */
+@media (max-width: 720px) {
+  #scoreboard { top: 0.4rem; gap: 0.6rem; padding: 0.3rem 0.6rem; font-size: 0.85rem; }
+  #gauge { width: 128px; right: 0.4rem; padding: 0.5rem; gap: 0.3rem; }
+  .gauge-track { height: 140px; }
+  .gauge-bands span { font-size: 0.55rem; left: 18px; }
+  .gauge-foot { display: none; }
+  #hint { width: 92vw; text-align: center; font-size: 0.78rem; }
+  .banner { top: 3.4rem; font-size: 0.75rem; }
+  .overlay { padding: 1.1rem; }
+  .overlay h1 { font-size: 2rem; }
+  .overlay h2 { font-size: 1.5rem; }
+  .tagline { padding: 0 0.5rem; font-size: 0.95rem; }
+  .keys { font-size: 0.7rem; padding: 0 0.5rem; }
+}

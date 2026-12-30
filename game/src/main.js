@@ -1,4 +1,4 @@
-import { SHEET, PHYS, RULES, TEAMS, DIFFICULTY, speedFromWeight, weightFromSpeed, weightBandOf } from './config.js';
+import { SHEET, PHYS, RULES, TEAMS, DIFFICULTY, speedFromWeight, weightBandOf } from './config.js';
 import { traceShot, createStone } from './physics.js';
 import { Match, aiTakeShot } from './game.js';
 import { Renderer } from './render.js';
@@ -25,12 +25,16 @@ let aiDelay = 0;
 let trailClock = 0;
 let overlay = 'title';
 let lastImpactPlayed = 0;
+let demoHold = false;
+let touchAiming = false;
 const keys = {};
+const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 const sfx = {
   ctx: null,
   master: null,
   sweepNode: null,
+  noise: null,
   unlocked: false,
   ensure() {
     if (this.ctx || !this.unlocked) return;
@@ -80,11 +84,14 @@ const sfx = {
       return;
     }
     if (this.sweepNode) return; // already sweeping
-    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    if (!this.noise) {
+      // one second of white noise, made once and reused for every sweep
+      this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
+      const data = this.noise.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
     const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noise;
     src.loop = true;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
@@ -106,7 +113,13 @@ function showOverlay(name) {
   });
   if (name !== 'none' && OVERLAY_IDS[name]) {
     const el = $(OVERLAY_IDS[name]);
-    if (el) el.hidden = false;
+    if (el) {
+      el.hidden = false;
+      const primary = el.querySelector('button.primary');
+      if (primary) primary.focus({ preventScroll: true });
+    }
+  } else if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
   }
   overlay = name;
 }
@@ -125,7 +138,7 @@ function updateHud() {
   // ends list (includes the current extra end before it has been scored)
   const endsEl = $('#ends');
   const maxEnd = Math.max(RULES.ends, match.endNumber, match.scores.red.length);
-  const endKey = [maxEnd, match.endNumber, match.scores.red.join(','), match.scores.gold.join(',')].join('|');
+  const endKey = [maxEnd, match.endNumber, match.phase === 'complete' ? 'done' : 'live', match.scores.red.join(','), match.scores.gold.join(',')].join('|');
   if (hudCache.endKey !== endKey) {
     endsEl.innerHTML = '';
     for (let i = 1; i <= maxEnd; i++) {
@@ -153,12 +166,14 @@ function updateHud() {
   $('#weight-fill').style.height = (weight * 100) + '%';
   const iceTxt = match.ice > 1.025 ? 'Ice · Heavy' : match.ice < 0.975 ? 'Ice · Keen' : 'Ice · True';
   if (hudCache.iceTxt !== iceTxt) { $('#ice-chip').textContent = iceTxt; hudCache.iceTxt = iceTxt; }
+  if (hudCache.muted !== muted) { const chip = $('#mute-chip'); if (chip) chip.hidden = !muted; hudCache.muted = muted; }
   $('#stamina-fill').style.width = (match.stamina * 100) + '%';
   // hint based on phase
+  const aiTurn = mode === 'ai' && match.currentTeam === 'gold';
   let hint = '';
   switch (match.phase) {
-    case 'aim': hint = mode === 'ai' && match.currentTeam === 'gold' ? 'Halloway is lining up the shot…' : 'Move the mouse to aim · click or Enter to deliver · Q/E curl'; break;
-    case 'slide': hint = 'Hold Space or the mouse button to sweep'; break;
+    case 'aim': hint = aiTurn ? 'Halloway is lining up the shot…' : (coarsePointer ? 'Drag to aim · release to deliver' : 'Move the mouse to aim · click or Enter to deliver · Q/E curl'); break;
+    case 'slide': hint = aiTurn ? "Halloway's stone is on its way…" : (coarsePointer ? 'Hold the ice to sweep' : 'Hold Space or the mouse button to sweep'); break;
     case 'endOver': hint = 'Press Enter or Space to continue'; break;
     case 'complete': hint = 'Press Enter or Space to return to the title'; break;
     default: hint = '';
@@ -200,17 +215,35 @@ function updateEndCard() {
 function updateFinalCard() {
   const title = $('#final-title');
   const score = $('#final-score');
-  if (match.winner) {
-    title.textContent = `${TEAMS[match.winner].name} takes the bonspiel`;
-    const totalRed = match.total('red');
-    const totalGold = match.total('gold');
-    score.textContent = `${TEAMS.red.name} ${totalRed} – ${totalGold} ${TEAMS.gold.name}`;
-  } else {
-    title.textContent = 'All square';
-    const totalRed = match.total('red');
-    const totalGold = match.total('gold');
-    score.textContent = `${TEAMS.red.name} ${totalRed} – ${totalGold} ${TEAMS.gold.name}`;
+  const totalRed = match.total('red');
+  const totalGold = match.total('gold');
+  title.textContent = match.winner ? `${TEAMS[match.winner].name} takes the bonspiel` : 'All square';
+  score.textContent = `${TEAMS.red.name} ${totalRed} – ${totalGold} ${TEAMS.gold.name}`;
+  // end-by-end scorecard, built from the recorded end scores
+  const ends = $('#final-ends');
+  if (!ends) return;
+  ends.textContent = '';
+  const cols = Math.max(match.scores.red.length, match.scores.gold.length);
+  if (!cols) return;
+  const table = document.createElement('table');
+  const head = table.insertRow();
+  for (const label of ['', ...Array.from({ length: cols }, (_, i) => String(i + 1)), 'T']) {
+    const th = document.createElement('th');
+    th.textContent = label;
+    head.appendChild(th);
   }
+  for (const team of ['red', 'gold']) {
+    const row = table.insertRow();
+    row.className = team;
+    const name = row.insertCell();
+    name.textContent = TEAMS[team].name;
+    name.className = 'team';
+    for (let i = 0; i < cols; i++) row.insertCell().textContent = String(match.scores[team][i] ?? '·');
+    const tot = row.insertCell();
+    tot.textContent = String(match.total(team));
+    tot.className = 'total';
+  }
+  ends.appendChild(table);
 }
 function queryParams() { return new URLSearchParams(location.search); }
 function seedFromQuery() {
@@ -222,6 +255,8 @@ function seedFromQuery() {
   return Date.now() % 2147483647;
 }
 function clearTransient() {
+  demoHold = false;
+  touchAiming = false;
   sweepHeld = false;
   mouseSweep = false;
   fast = false;
@@ -245,15 +280,13 @@ function startMatch(m, diff) {
   fillBands();
   hudCache = {};
   updateHud();
-  const demo = queryParams().get('demo');
-  if (demo) applyDemo(demo);
 }
 function isPlaying() { return !!match && !paused && overlay === 'none'; }
 function humanTurn() {
   return isPlaying() && match.phase === 'aim' && (mode === 'two' || match.currentTeam === 'red');
 }
 function computePreview() {
-  if (!humanTurn() || !guide) { preview = null; return; }
+  if (!humanTurn() || !guide) { preview = null; previewKey = ''; return; }
   const key = [match.shot.x.toFixed(3), match.shot.weight.toFixed(3), match.shot.spin, match.ice.toFixed(3), match.stones.length, match.throwIndex].join('|');
   if (key !== previewKey) {
     previewKey = key;
@@ -275,24 +308,45 @@ function advanceOverlay() {
 }
 function bindInput() {
   const canvas = $('rink');
-  canvas.addEventListener('mousemove', (e) => {
-    if (!humanTurn()) return;
+  const aimFrom = (e) => {
     const rect = canvas.getBoundingClientRect();
     const cssX = (e.clientX - rect.left) * (renderer.w / rect.width);
     match.shot.x = clamp((cssX - renderer.w / 2) / renderer.cam.scale, -1.6, 1.6);
     const ny = 1 - (e.clientY - rect.top) / rect.height;
     match.shot.weight = clamp(ny, 0.05, 1);
+  };
+  const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ } };
+  // Mouse: move to aim, click to deliver or hold the broom. Touch and pen: drag to aim, lift to deliver.
+  canvas.addEventListener('pointermove', (e) => {
+    if (!humanTurn()) return;
+    if (e.pointerType === 'mouse' || touchAiming) aimFrom(e);
   });
-  canvas.addEventListener('mousedown', (e) => {
-    if (e.button !== 0) return;
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' ? e.button !== 0 : !e.isPrimary) return;
     sfx.resume();
+    if (demoHold) { demoHold = false; return; }
     if (humanTurn()) {
-      deliver();
+      if (e.pointerType === 'mouse') {
+        deliver();
+      } else {
+        touchAiming = true;
+        aimFrom(e);
+        capture(e);
+      }
     } else if (isPlaying() && match.phase === 'slide') {
       mouseSweep = true;
+      if (e.pointerType !== 'mouse') capture(e);
     }
   });
-  window.addEventListener('mouseup', () => { mouseSweep = false; });
+  canvas.addEventListener('pointerup', (e) => {
+    if (e.pointerType !== 'mouse' && touchAiming && humanTurn()) {
+      touchAiming = false;
+      deliver();
+    }
+    mouseSweep = false;
+  });
+  canvas.addEventListener('pointercancel', () => { touchAiming = false; mouseSweep = false; });
+  window.addEventListener('pointerup', () => { mouseSweep = false; });
   window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; fast = false; sfx.sweep(false); });
   // keyboard
   window.addEventListener('keydown', (e) => {
@@ -315,7 +369,7 @@ function bindInput() {
       case 'ArrowDown': if (humanTurn()) match.shot.weight = clamp(match.shot.weight - 0.02, 0.05, 1); break;
       case 'KeyQ': if (humanTurn()) match.shot.spin = -1; break;
       case 'KeyE': if (humanTurn()) match.shot.spin = 1; break;
-      case 'KeyG': if (isPlaying()) guide = !guide; break;
+      case 'KeyG': if (isPlaying()) { guide = !guide; previewKey = ''; } break;
       case 'KeyF': if (isPlaying() && match.phase === 'slide') fast = true; break;
       case 'KeyM': muted = !muted; sfx.resume(); if (sfx.master) sfx.master.gain.value = muted ? 0 : 1; break;
       case 'Escape':
@@ -326,7 +380,7 @@ function bindInput() {
         }
         break;
       case 'Enter':
-        if (overlay === 'end' || overlay === 'final') advanceOverlay();
+        if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); }
         else if (humanTurn()) deliver();
         break;
       case 'NumpadEnter':
@@ -344,7 +398,11 @@ function bindInput() {
   document.querySelectorAll('.diff').forEach(btn => {
     btn.addEventListener('click', () => {
       difficulty = btn.dataset.difficulty;
-      document.querySelectorAll('.diff').forEach(b => b.classList.toggle('active', b===btn));
+      document.querySelectorAll('.diff').forEach(b => {
+        const on = b === btn;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
     });
   });
   $('#start-ai').addEventListener('click', () => { sfx.resume(); startMatch('ai', difficulty); });
@@ -379,7 +437,7 @@ function update(dt) {
     }
   } else if (match.phase === 'slide') {
     const steps = (fast ? 4 : 1) * dt;
-    accum += steps;
+    accum = Math.min(accum + steps, PHYS.dt * 8);
     const canSweep = mode === 'two' || match.currentTeam === 'red';
     const holdingSweep = (sweepHeld || mouseSweep) && canSweep;
     let sweptThisFrame = false;
@@ -401,6 +459,7 @@ function update(dt) {
         }
       }
     }
+    if (match.lastImpact < lastImpactPlayed) lastImpactPlayed = 0; // a new delivery resets the peak
     if (match.lastImpact > 0.6 && match.lastImpact > lastImpactPlayed * 1.25) {
       lastImpactPlayed = match.lastImpact;
       sfx.hit(match.lastImpact);
@@ -415,7 +474,7 @@ function update(dt) {
 function frame(now) {
   const dt = Math.min(0.05, (now - lastNow) / 1000 || 0);
   lastNow = now;
-  if (match && !paused && overlay === 'none') update(dt);
+  if (match && !paused && overlay === 'none' && !demoHold) update(dt);
   if (match) {
     renderer.updateCamera(match, dt);
     renderer.draw({ match, time: now / 1000, preview, sweep: { active: match.sweeping, stamina: match.stamina }, trail });
@@ -429,7 +488,8 @@ function applyDemo(name) {
   clearTransient();
   switch (name) {
     case 'aim': {
-      match.scores = { red: [1, 0], gold: [0, 2] };
+      // Frostwick scored in end 2, so Halloway holds the hammer in end 3
+      match.scores = { red: [0, 1], gold: [2, 0] };
       match.endNumber = 3;
       match.hammer = 'gold';
       match.currentTeam = 'red';
@@ -461,18 +521,24 @@ function applyDemo(name) {
       match.nextId = 203;
       match.shot = { x: -0.3, weight: 0.5, spin: 1 };
       match.deliver();
-      for (let i = 0; i < 1200 && match.phase === 'slide'; i++) {
-        match.step(PHYS.dt, true);
-        const s = match.stones.find(t => t.id === 203);
-        if (!s) break;
-        trail.push({ x: s.x, y: s.y });
-        if (s.y > 24.2) break;
+      const stone = match.stones.find(t => t.id === 203);
+      let sweeping = false;
+      for (let i = 0; i < 2400 && match.phase === 'slide' && stone && stone.live; i++) {
+        // sweep only the last few metres, as a real team does, so the broom and stamina are still up
+        sweeping = stone.y > 21.2;
+        match.step(PHYS.dt, sweeping);
+        trail.push({ x: stone.x, y: stone.y });
+        if (stone.y > 25.9) break;
       }
+      match.sweeping = sweeping && match.stamina > 0;
       match.message = 'End 2 · Frostwick sweeping a draw';
+      demoHold = true; // hold the posed frame so the sweeping glow stays up for the capture
       break;
     }
     case 'final': {
-      match.scores = { red: [1, 0, 2, 2], gold: [2, 0, 0, 0] };
+      // one side scores in each end and the hammer follows the rule: Frostwick 5, Halloway 2
+      match.scores = { red: [0, 1, 2, 2], gold: [2, 0, 0, 0] };
+      match.hammer = 'gold';
       match.endNumber = 4;
       match.phase = 'complete';
       match.winner = 'red';
@@ -490,8 +556,16 @@ function boot() {
   window.addEventListener('resize', () => renderer.resize());
   fillBands();
   bindInput();
+  // touch devices get a touch legend instead of the keyboard one
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
+    const keys = document.querySelector('.keys');
+    if (keys) keys.textContent = 'Drag to aim · lift to deliver · hold to sweep · tap for menus';
+  }
   startMatch('ai', difficulty);
-  if (!queryParams().get('demo')) showOverlay('title');
+  // a demo query poses one scene on load only; starting a match from the title is always a fresh match
+  const demo = queryParams().get('demo');
+  if (demo) applyDemo(demo); else showOverlay('title');
+  // read-only handle the local smoke and verification scripts use
   window.__curling = { get match() { return match; }, get preview() { return preview; }, get overlay() { return overlay; }, get paused() { return paused; } };
   requestAnimationFrame((t) => { lastNow = t; requestAnimationFrame(frame); });
 }

@@ -28,8 +28,8 @@ export const PHYS = {
   iceMax: 1.06,
   stopSpeed: 0.05,
   restitution: 0.9,
-  boardRestitution: 0.32,
-  stoneFriction: 0.995,
+  // share of the relative tangential velocity a stone-on-stone contact scrubs off
+  stoneFriction: 0.06,
   dt: 1 / 120,
 };
 
@@ -72,23 +72,6 @@ export function speedFromWeight(w) {
   return knots[knots.length - 1][1];
 }
 
-export function weightFromSpeed(s) {
-  const knots = WEIGHT_KNOTS;
-  // clamp speed to range
-  const minS = knots[0][1];
-  const maxS = knots[knots.length - 1][1];
-  s = clamp(s, minS, maxS);
-  for (let i = 0; i < knots.length - 1; i++) {
-    const [w0, s0] = knots[i];
-    const [w1, s1] = knots[i + 1];
-    if (s >= s0 && s <= s1) {
-      const t = (s - s0) / (s1 - s0);
-      return w0 + t * (w1 - w0);
-    }
-  }
-  return knots[knots.length - 1][0];
-}
-
 export function weightBandOf(w) {
   w = clamp(w, 0, 1);
   for (const b of WEIGHT_BANDS) {
@@ -120,8 +103,6 @@ export const COLORS = {
   gold: '#f2b93b',
   board: '#1b2a36',
   boardEdge: '#2c4254',
-  ink: '#0a1620',
-  paper: '#eaf3fb',
   muted: '#8fa9bd',
   accent: '#6ee7d8',
 };
