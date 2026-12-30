@@ -110,7 +110,7 @@ html, body {
 /* Banner */
 .banner {
   position: absolute;
-  top: 4.3rem;
+  top: 3.2rem;
   left: 50%;
   transform: translateX(-50%);
   max-width: 92vw;
@@ -280,18 +280,39 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
 .gauge-bands span:nth-child(5) { bottom: 66%; }
 .gauge-bands span:nth-child(6) { bottom: 86%; }
 
+/* HUD layers never intercept pointer input meant for the ice */
+#scoreboard, #banner, #gauge, #hint { pointer-events: none; }
+
+/* On-screen touch buttons, shown only for coarse pointers */
+#touch-controls { position: absolute; left: 50%; bottom: 3.1rem; transform: translateX(-50%); display: flex; gap: 0.5rem; z-index: 3; }
+#touch-controls[hidden] { display: none; }
+#touch-controls button {
+  background: rgba(10, 26, 38, 0.84);
+  color: var(--text);
+  border: 1px solid rgba(143, 169, 189, 0.35);
+  border-radius: 999px;
+  padding: 0.45rem 0.95rem;
+  font-size: 0.85rem;
+}
+
 /* Narrow screens: kept last so these sizes win over the base type rules */
 @media (max-width: 720px) {
-  #scoreboard { top: 0.4rem; gap: 0.6rem; padding: 0.3rem 0.6rem; font-size: 0.85rem; }
-  #gauge { width: 128px; right: 0.4rem; padding: 0.5rem; gap: 0.3rem; }
-  .gauge-track { height: 140px; }
-  .gauge-bands span { font-size: 0.55rem; left: 18px; }
+  #scoreboard { top: 0.4rem; gap: 0.35rem; padding: 0.25rem 0.5rem; font-size: 0.78rem; max-width: 96vw; }
+  .ends { gap: 0.15rem; }
+  .ends li { padding: 0.03rem 0.22rem; font-size: 0.6rem; gap: 0.15rem; }
+  #gauge { width: 76px; right: 0.25rem; padding: 0.35rem; gap: 0.25rem; }
+  .gauge-head { font-size: 0.68rem; flex-direction: column; align-items: center; gap: 0.1rem; }
+  .gauge-track { height: 120px; width: 10px; margin-bottom: 8px; }
+  .gauge-bands { display: none; }
+  .gauge-meta { display: none; }
+  .chip { font-size: 0.62rem; }
   .gauge-foot { display: none; }
   #hint { width: 92vw; text-align: center; font-size: 0.78rem; }
-  .banner { top: 3.4rem; font-size: 0.75rem; }
+  .banner { top: 3.3rem; font-size: 0.75rem; }
   .overlay { padding: 1.1rem; }
   .overlay h1 { font-size: 2rem; }
   .overlay h2 { font-size: 1.5rem; }
   .tagline { padding: 0 0.5rem; font-size: 0.95rem; }
   .keys { font-size: 0.7rem; padding: 0 0.5rem; }
+  #touch-controls { bottom: 3.4rem; }
 }

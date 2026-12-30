@@ -25,12 +25,12 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Input | Action |
 | --- | --- |
 | Mouse move | Aim: horizontal position sets the line, height sets the weight |
-| Click | Deliver the stone during a human aiming turn |
+| Click | Deliver the stone during a human aiming turn; keep the button down to sweep |
 | Enter | Deliver the stone during a human aiming turn |
 | Left / Right, Up / Down | Fine-tune line and weight from the keyboard |
 | Q / E | Curl left / curl right |
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
-| Touch | Drag to aim, lift to deliver, hold to sweep |
+| Touch | Drag to aim, lift to deliver, hold to sweep; on-screen buttons switch curl and pause |
 | G | Toggle the aim guide (predicted path) |
 | F | Fast-forward the slide |
 | M | Mute / unmute |
@@ -40,8 +40,8 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 ## Rules
 
 - Four ends, eight stones per team, alternating delivery, the team without the hammer throws first.
-- A delivered stone has to cross the far hog line completely, or strike a stone already in play; once it is in play it stays in play even if it is knocked back behind the hog line. A stone that never crosses the hog, touches a side board or crosses the back line is removed at once.
-- Only stones inside the 12-foot ring (or biting it) score. The team with the stone closest to the button scores one point for every stone it has closer than the opponent's best. If the two closest stones tie, the next closest stone decides which team is shot; if only those two tied stones are in the house, the end is blank and the hammer stays put.
+- A delivered stone has to cross the far hog line completely, or strike a stone already in play; once it is in play it stays in play even if it is knocked back behind the hog line. A stone that stops short without crossing the hog or touching a stone in play is removed when the delivery ends; touching a side board or completely crossing the back line removes a stone immediately.
+- Only stones inside the 12-foot ring (or biting it) score. The team with the stone closest to the button scores one point for every stone it has closer than the opponent's best. If stones from opposing teams are equally close to the button, the end is blank and the hammer stays put.
 - The hammer passes to the team that did not score. A tie after four ends goes to extra ends, up to four; a match still level after the fourth extra end is recorded as a tie.
 - The game uses a simplified rule set: there is no free-guard-zone restriction on the first stones of an end.
 

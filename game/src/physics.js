@@ -120,8 +120,9 @@ export function stepWorld(stones, dt, ice, sweep) {
         // a stone that touches a stone already across the hog line is in play as well
         if (a.crossedHog) b.crossedHog = true;
         if (b.crossedHog) a.crossedHog = true;
-        if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true;
-        if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true;
+        // A sub-threshold impulse must not leave stale velocity on a resting stone.
+        if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true; else { a.vx = 0; a.vy = 0; }
+        if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true; else { b.vx = 0; b.vy = 0; }
       }
     }
   }

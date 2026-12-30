@@ -12,6 +12,8 @@ export class Renderer {
     this.time = 0;
     this.stars = null;
     this.resize();
+    // initial scale only; later resizes leave the camera to updateCamera's smoothing
+    this.cam.scale = Math.min(this.h * 0.8 / 12.5, this.w * 0.72 / (SHEET.halfWidth * 2));
   }
 
   resize() {
@@ -23,7 +25,6 @@ export class Renderer {
     this.w = w;
     this.h = h;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.cam.scale = Math.min(this.h * 0.8 / 12.5, this.w * 0.72 / (SHEET.halfWidth * 2));
   }
 
   toScreen(x, y) {
@@ -34,17 +35,24 @@ export class Renderer {
   }
 
   updateCamera(match, dt) {
-    const houseScale = Math.min(this.h * 0.8 / 8.2, this.w * 0.78 / (SHEET.halfWidth * 2));
-    const slideScale = Math.min(this.h * 0.8 / 10.5, this.w * 0.72 / (SHEET.halfWidth * 2));
+    // Narrow screens keep the sheet clear of the compact gauge on the right.
+    const narrow = this.w < 720;
+    const houseScale = Math.min(this.h * 0.8 / 8.2, this.w * (narrow ? 0.52 : 0.78) / (SHEET.halfWidth * 2));
+    const slideScale = Math.min(this.h * 0.8 / 10.5, this.w * (narrow ? 0.52 : 0.72) / (SHEET.halfWidth * 2));
     let ty;
     let ts;
     if (match.phase === 'slide') {
-      const live = match.stones.filter(s => s.live);
-      const stone = live.reduce((a, b) => (a.id > b.id ? a : b), live[0] || { y: 0 });
+      // Follow the delivered stone; if it leaves play, follow the fastest stone still moving.
+      const delivered = match.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
+      let stone = delivered && delivered.live ? delivered : null;
+      if (!stone) {
+        const movers = match.stones.filter(s => s.live && s.moving);
+        stone = movers.length ? movers.reduce((a, b) => (Math.hypot(a.vx, a.vy) >= Math.hypot(b.vx, b.vy) ? a : b)) : { y: 22.4 };
+      }
       ty = clamp(stone.y - 2.4, -2.2, 24.6);
       ts = slideScale;
     } else if (match.phase === 'aim' || match.phase === 'endOver' || match.phase === 'complete') {
-      ty = 22.4;
+      ty = 22.8;
       ts = houseScale;
     } else {
       ty = this.cam.y;
@@ -293,7 +301,8 @@ export class Renderer {
   drawStones(stones) {
     const ctx = this.ctx;
     const r = SHEET.stoneRadius * this.cam.scale;
-    const live = stones.filter(s => s.live).sort((a, b) => a.y - b.y);
+    // far stones first so nearer stones overlap them, as they do on the ice
+    const live = stones.filter(s => s.live).sort((a, b) => b.y - a.y);
     for (const s of live) {
       const p = this.toScreen(s.x, s.y);
       // shadow
@@ -331,9 +340,14 @@ export class Renderer {
   }
 
   drawSweep(match, sweep) {
-    const live = match.stones.filter(s => s.live);
-    if (!live.length) return;
-    const stone = live.reduce((a, b) => (a.id > b.id ? a : b), live[0]);
+    // The glow belongs to the delivered stone; if it has left play, to the fastest stone still moving.
+    const delivered = match.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
+    let stone = delivered && delivered.live && delivered.moving ? delivered : null;
+    if (!stone) {
+      const movers = match.stones.filter(s => s.live && s.moving);
+      if (!movers.length) return;
+      stone = movers.reduce((a, b) => (Math.hypot(a.vx, a.vy) >= Math.hypot(b.vx, b.vy) ? a : b));
+    }
     const p = this.toScreen(stone.x, stone.y);
     const r = SHEET.stoneRadius * this.cam.scale;
     const seed = Math.floor(this.time * 30);

@@ -87,9 +87,9 @@ export const TEAMS = {
 };
 
 export const DIFFICULTY = {
-  club: { name: 'Club Night', angleError: 0.9, weightError: 0.055, noise: 0.35 },
-  provincial: { name: 'Provincial', angleError: 0.45, weightError: 0.028, noise: 0.2 },
-  world: { name: 'World Tour', angleError: 0.2, weightError: 0.012, noise: 0.1 },
+  club: { name: 'Club Night', angleError: 0.9, weightError: 0.055 },
+  provincial: { name: 'Provincial', angleError: 0.45, weightError: 0.028 },
+  world: { name: 'World Tour', angleError: 0.2, weightError: 0.012 },
 };
 
 export const RULES = { ends: 4, stonesPerTeam: 8, maxExtraEnds: 4 };

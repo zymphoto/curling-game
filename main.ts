@@ -14,7 +14,7 @@
 
 import { cpSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
-import { isAbsolute, join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
@@ -43,7 +43,8 @@ function canonical(path: string): string {
 }
 function overlaps(a: string, b: string): boolean {
   const rel = relative(a, b);
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+  // a name such as "..cache" is inside the tree; only the parent itself starts with ".." plus a separator
+  return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 }
 const realOut = canonical(out);
 if (overlaps(realOut, canonical(srcGame)) || overlaps(canonical(srcGame), realOut) ||

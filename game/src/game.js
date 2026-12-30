@@ -1,5 +1,5 @@
 import { SHEET, PHYS, DIFFICULTY, RULES, TEAMS, speedFromWeight } from './config.js';
-import { createStone, traceShot, stepWorld, removeDead } from './physics.js';
+import { createStone, traceShot, stepWorld, removeDead, sweepEffectAt } from './physics.js';
 
 // simple mulberry32 rng
 export function makeRng(seed) {
@@ -87,8 +87,13 @@ export class Match {
 
   step(dt, sweepHeld) {
     if (this.phase !== 'slide') return;
+    // The delivered stone is the newest one, whether or not it is still in play.
+    const activeStone = this.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
+    const activeSpeed = activeStone && activeStone.live && activeStone.moving ? Math.hypot(activeStone.vx, activeStone.vy) : 0;
+    // A broom only bites while the delivered stone is sliding through the speed band where sweeping helps.
+    const effective = sweepEffectAt(activeSpeed) > 0;
     // Resolve sweep intent per fixed substep so stamina does not depend on frame grouping.
-    if (sweepHeld) {
+    if (sweepHeld && effective) {
       if (this.stamina > 0) {
         this.sweeping = true;
         this.stamina = Math.max(0, this.stamina - dt / PHYS.sweepStamina);
@@ -96,13 +101,15 @@ export class Match {
         // Holding an exhausted broom does not sweep and does not start recovering until released.
         this.sweeping = false;
       }
+    } else if (sweepHeld) {
+      // Below the effective speed, or once the stone is gone: no sweep, and no recovery while held.
+      this.sweeping = false;
     } else {
       this.sweeping = false;
       this.stamina = Math.min(1, this.stamina + dt * PHYS.sweepRecover);
     }
     for (const s of this.stones) s.sweeping = false;
-    const activeStone = this.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
-    if (activeStone) activeStone.sweeping = this.sweeping;
+    if (activeStone && this.sweeping) activeStone.sweeping = true;
     const impact = stepWorld(this.stones, dt, this.ice, this.sweeping ? 1 : 0);
     if (impact > 0) this.lastImpact = Math.max(this.lastImpact, impact);
     const moving = this.stones.some(s => s.moving);
@@ -180,17 +187,6 @@ export class Match {
 
   total(team) { return this.scores[team].reduce((a, b) => a + b, 0); }
 
-  houseStones() {
-    const far = SHEET.farTee;
-    const maxDist = SHEET.ring12 + SHEET.stoneRadius;
-    return this.stones.filter(s => s.live &&
-      Math.hypot(s.x, s.y - far) <= maxDist)
-      .sort((a, b) => {
-        const da = Math.hypot(a.x, a.y - far);
-        const db = Math.hypot(b.x, b.y - far);
-        return da - db;
-      });
-  }
 
   scoreHouse() {
     const result = Match.evaluateStones(this.stones);
@@ -212,21 +208,9 @@ export class Match {
       if (s.team === 'red') redBest = Math.min(redBest, s.dist);
       else goldBest = Math.min(goldBest, s.dist);
     }
-    // A tie for closest is broken by the next closest stone (the measuring rule): that team is
-    // shot, and scores its tied stone plus any stone closer than the opponent's next stone.
+    // Opposing stones equally close to the button cannot be measured apart: the end is blank.
     if (Math.abs(redBest - goldBest) < 1e-4) {
-      const tieDist = Math.min(redBest, goldBest);
-      const rest = house.filter(s => s.dist > tieDist + 1e-4);
-      if (rest.length === 0) return { team: null, points: 0, blank: true, dist: tieDist };
-      const team = rest[0].team;
-      const opp = team === 'red' ? 'gold' : 'red';
-      let oppNext = Infinity;
-      for (const s of rest) { if (s.team === opp) { oppNext = s.dist; break; } }
-      let points = 1;
-      for (const s of rest) {
-        if (s.team === team && s.dist < oppNext - 1e-9) points++;
-      }
-      return { team, points, blank: false, dist: tieDist };
+      return { team: null, points: 0, blank: true, dist: Math.min(redBest, goldBest) };
     }
     const team = redBest < goldBest ? 'red' : 'gold';
     const oppDist = team === 'red' ? goldBest : redBest;
@@ -280,6 +264,7 @@ export class Match {
         }
       }
     }
+    if (!best) return { x: 0, weight: 0.55, spin: 1 };
     // apply difficulty errors (angleError in degrees → metres approx)
     const angleErrMetres = diff.angleError * 0.49;
     best.x += (match.rng() - 0.5) * 2 * angleErrMetres;

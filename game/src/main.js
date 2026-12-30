@@ -27,7 +27,7 @@ let overlay = 'title';
 let lastImpactPlayed = 0;
 let demoHold = false;
 let touchAiming = false;
-const keys = {};
+let touchPointerId = null;
 const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 const sfx = {
@@ -85,8 +85,8 @@ const sfx = {
     }
     if (this.sweepNode) return; // already sweeping
     if (!this.noise) {
-      // one second of white noise, made once and reused for every sweep
-      this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
+      // four seconds of white noise (longer than a full broom), made once and reused for every sweep
+      this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate * 4, this.ctx.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
@@ -102,7 +102,7 @@ const sfx = {
   },
   chime() {
     this.tone(440, 0.12, 'triangle', 0.2);
-    setTimeout(() => this.tone(660, 0.12, 'triangle', 0.2), 150);
+    setTimeout(() => { if (!muted) this.tone(660, 0.12, 'triangle', 0.2); }, 150);
   }
 };
 const OVERLAY_IDS = { title: 'title-screen', end: 'end-card', final: 'final-card', pause: 'pause-screen' };
@@ -168,6 +168,11 @@ function updateHud() {
   if (hudCache.iceTxt !== iceTxt) { $('#ice-chip').textContent = iceTxt; hudCache.iceTxt = iceTxt; }
   if (hudCache.muted !== muted) { const chip = $('#mute-chip'); if (chip) chip.hidden = !muted; hudCache.muted = muted; }
   $('#stamina-fill').style.width = (match.stamina * 100) + '%';
+  const stoneNo = Math.min(RULES.stonesPerTeam, Math.floor(match.throwIndex / 2) + 1);
+  const stoneTxt = match.phase === 'aim' || match.phase === 'slide' ? `Stone ${stoneNo}/${RULES.stonesPerTeam}` : `End ${match.endNumber}`;
+  if (hudCache.stoneTxt !== stoneTxt) { const chip = $('#stone-chip'); if (chip) chip.textContent = stoneTxt; hudCache.stoneTxt = stoneTxt; }
+  const curlTxt = match.shot && match.shot.spin < 0 ? 'Curl ↺' : 'Curl ↻';
+  if (hudCache.curlTxt !== curlTxt) { const btn = $('#touch-curl'); if (btn) btn.textContent = curlTxt; hudCache.curlTxt = curlTxt; }
   // hint based on phase
   const aiTurn = mode === 'ai' && match.currentTeam === 'gold';
   let hint = '';
@@ -227,7 +232,7 @@ function updateFinalCard() {
   if (!cols) return;
   const table = document.createElement('table');
   const head = table.insertRow();
-  for (const label of ['', ...Array.from({ length: cols }, (_, i) => String(i + 1)), 'T']) {
+  for (const label of ['', ...Array.from({ length: cols }, (_, i) => (i + 1 > RULES.ends ? `E${i + 1 - RULES.ends}` : String(i + 1))), 'T']) {
     const th = document.createElement('th');
     th.textContent = label;
     head.appendChild(th);
@@ -257,6 +262,7 @@ function seedFromQuery() {
 function clearTransient() {
   demoHold = false;
   touchAiming = false;
+  touchPointerId = null;
   sweepHeld = false;
   mouseSweep = false;
   fast = false;
@@ -316,10 +322,10 @@ function bindInput() {
     match.shot.weight = clamp(ny, 0.05, 1);
   };
   const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ } };
-  // Mouse: move to aim, click to deliver or hold the broom. Touch and pen: drag to aim, lift to deliver.
+  // Mouse: move to aim, press to deliver and keep holding to sweep. Touch and pen: drag to aim, lift to deliver, hold to sweep.
   canvas.addEventListener('pointermove', (e) => {
     if (!humanTurn()) return;
-    if (e.pointerType === 'mouse' || touchAiming) aimFrom(e);
+    if (e.pointerType === 'mouse' || (touchAiming && e.pointerId === touchPointerId)) aimFrom(e);
   });
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' ? e.button !== 0 : !e.isPrimary) return;
@@ -328,8 +334,10 @@ function bindInput() {
     if (humanTurn()) {
       if (e.pointerType === 'mouse') {
         deliver();
+        mouseSweep = true; // keeping the button down keeps the broom going
       } else {
         touchAiming = true;
+        touchPointerId = e.pointerId;
         aimFrom(e);
         capture(e);
       }
@@ -339,15 +347,16 @@ function bindInput() {
     }
   });
   canvas.addEventListener('pointerup', (e) => {
-    if (e.pointerType !== 'mouse' && touchAiming && humanTurn()) {
+    if (e.pointerType !== 'mouse' && touchAiming && e.pointerId === touchPointerId) {
       touchAiming = false;
-      deliver();
+      touchPointerId = null;
+      if (humanTurn()) deliver();
     }
     mouseSweep = false;
   });
-  canvas.addEventListener('pointercancel', () => { touchAiming = false; mouseSweep = false; });
-  window.addEventListener('pointerup', () => { mouseSweep = false; });
-  window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; fast = false; sfx.sweep(false); });
+  canvas.addEventListener('pointercancel', () => { touchAiming = false; touchPointerId = null; mouseSweep = false; });
+  window.addEventListener('pointerup', () => { touchAiming = false; touchPointerId = null; mouseSweep = false; });
+  window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false); });
   // keyboard
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
@@ -380,11 +389,9 @@ function bindInput() {
         }
         break;
       case 'Enter':
+      case 'NumpadEnter':
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); }
         else if (humanTurn()) deliver();
-        break;
-      case 'NumpadEnter':
-        if (humanTurn()) deliver();
         break;
     }
   });
@@ -418,6 +425,20 @@ function bindInput() {
   $('#final-again').addEventListener('click', () => { clearTransient(); showOverlay('title'); });
   $('#pause-resume').addEventListener('click', () => { sfx.resume(); paused = false; showOverlay('none'); });
   $('#pause-menu').addEventListener('click', () => { paused = false; clearTransient(); showOverlay('title'); });
+  // on-screen touch buttons: curl direction and pause
+  $('#touch-curl').addEventListener('click', () => {
+    if (!humanTurn()) return;
+    match.shot.spin = -match.shot.spin;
+    previewKey = '';
+    updateHud();
+  });
+  $('#touch-pause').addEventListener('click', () => {
+    if (overlay !== 'none') return;
+    paused = true;
+    sweepHeld = false; mouseSweep = false; fast = false; touchAiming = false; touchPointerId = null;
+    sfx.sweep(false);
+    showOverlay('pause');
+  });
 }
 function update(dt) {
   if (!match) return;
@@ -437,7 +458,7 @@ function update(dt) {
     }
   } else if (match.phase === 'slide') {
     const steps = (fast ? 4 : 1) * dt;
-    accum = Math.min(accum + steps, PHYS.dt * 8);
+    accum = Math.min(accum + steps, PHYS.dt * (fast ? 32 : 8));
     const canSweep = mode === 'two' || match.currentTeam === 'red';
     const holdingSweep = (sweepHeld || mouseSweep) && canSweep;
     let sweptThisFrame = false;
@@ -486,6 +507,7 @@ function frame(now) {
 function applyDemo(name) {
   if (!match) return;
   clearTransient();
+  match.ice = 0.972; // pin the ice so a demo query always poses the same scene
   switch (name) {
     case 'aim': {
       // Frostwick scored in end 2, so Halloway holds the hammer in end 3
@@ -528,6 +550,7 @@ function applyDemo(name) {
         sweeping = stone.y > 21.2;
         match.step(PHYS.dt, sweeping);
         trail.push({ x: stone.x, y: stone.y });
+        if (trail.length > 120) trail.shift();
         if (stone.y > 25.9) break;
       }
       match.sweeping = sweeping && match.stamina > 0;
@@ -547,6 +570,10 @@ function applyDemo(name) {
       showOverlay('final');
       break;
     }
+    default: {
+      showOverlay('title');
+      break;
+    }
   }
 }
 
@@ -559,7 +586,11 @@ function boot() {
   // touch devices get a touch legend instead of the keyboard one
   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
     const keys = document.querySelector('.keys');
-    if (keys) keys.textContent = 'Drag to aim · lift to deliver · hold to sweep · tap for menus';
+    if (keys) keys.textContent = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl and pause';
+    const foot = document.querySelector('.gauge-foot');
+    if (foot) foot.textContent = 'Hold the ice to sweep';
+    const pad = $('#touch-controls');
+    if (pad) pad.hidden = false;
   }
   startMatch('ai', difficulty);
   // a demo query poses one scene on load only; starting a match from the title is always a fresh match

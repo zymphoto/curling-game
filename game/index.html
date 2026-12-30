@@ -9,7 +9,7 @@
 </head>
 <body>
   <div id="app">
-    <canvas id="rink"></canvas>
+    <canvas id="rink" role="img" aria-label="Curling sheet, viewed from above the house"></canvas>
     <header id="scoreboard">
       <div class="team red" id="team-red">
         <span class="team-name">Frostwick</span>
@@ -30,10 +30,15 @@
       <div class="gauge-meta" id="weight-meta">6.97 m/s</div>
       <div class="chip" id="ice-chip">Ice · True</div>
       <div class="chip" id="mute-chip" hidden>Muted</div>
+      <div class="chip" id="stone-chip">Stone 1/8</div>
       <div class="stamina"><div class="stamina-fill" id="stamina-fill"></div></div>
       <div class="gauge-foot">Hold Space to sweep</div>
     </aside>
-    <div id="hint" class="hint">Move the mouse to aim · click to deliver · hold Space to sweep</div>
+    <div id="hint" class="hint"></div>
+    <div id="touch-controls" hidden>
+      <button id="touch-curl" type="button" aria-label="Switch curl direction">Curl ↻</button>
+      <button id="touch-pause" type="button" aria-label="Pause the game">Pause</button>
+    </div>
     <section id="title-screen" class="overlay">
       <h1>Aurora Bonspiel</h1>
       <p class="tagline">Curl beneath the northern lights: four ends, eight stones a side, and every sweep brings you closer to the button.</p>
