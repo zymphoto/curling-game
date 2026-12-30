@@ -397,7 +397,7 @@ export class Renderer {
       const pillW = ctx.measureText(text).width + 20;
       const pillH = 20;
       const px = clamp(last.x - pillW / 2, 6, Math.max(6, this.w - pillW - 6));
-      const py = floor - 37; // above the release chevron, which sits between floor - 4 and floor + 34 relative to it
+      const py = floor - 37; // just below the release chevron, whose tip sits at floor - 38 (it spans floor - 45 to floor - 38)
       ctx.fillStyle = 'rgba(4,18,27,0.78)';
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
