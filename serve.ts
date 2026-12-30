@@ -1,0 +1,56 @@
+// Dev helper: `node serve.ts` (or `node serve.ts --port 9000`) puts game/ on
+// http://localhost:8080 so Aurora Bonspiel can be played in desktop Chrome without any build
+// step. Node 22 standard library only. It is only for playing locally; the shipped game is the
+// static folder itself and runs from file:// or any static host.
+import { createReadStream, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { extname, join, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = resolve(fileURLToPath(new URL('./game/', import.meta.url)));
+const argv = process.argv.slice(2);
+const portArg = argv.includes('--port') ? Number(argv[argv.indexOf('--port') + 1]) : 8080;
+const port = Number.isInteger(portArg) && portArg > 0 && portArg < 65536 ? portArg : 8080;
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+createServer((req, res) => {
+  let wanted: string;
+  try {
+    wanted = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
+  } catch {
+    res.writeHead(400).end('bad request');
+    return;
+  }
+  if (wanted.endsWith('/')) wanted += 'index.html';
+  const file = resolve(join(ROOT, wanted));
+  if (file !== ROOT && !file.startsWith(ROOT + sep)) {
+    res.writeHead(403).end('forbidden');
+    return;
+  }
+  let bytes: number;
+  try {
+    const st = statSync(file);
+    if (!st.isFile()) throw new Error('not a file');
+    bytes = st.size;
+  } catch {
+    res.writeHead(404).end('not found');
+    return;
+  }
+  res.writeHead(200, {
+    'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'content-length': bytes,
+    'cache-control': 'no-store',
+  });
+  createReadStream(file).pipe(res);
+}).listen(port, '127.0.0.1', () => console.log(`Aurora Bonspiel is on http://localhost:${port}`));

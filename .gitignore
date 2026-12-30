@@ -1,0 +1,7 @@
+# hand-in output (main.ts writes it)
+out/
+/output/
+# local notes and scratch
+*.log
+.DS_Store
+node_modules/
