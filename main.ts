@@ -26,32 +26,20 @@ const srcShots = resolve(here, 'screenshots');
 // Never let a misconfigured output directory delete the source tree it is meant to copy.
 const outGame = resolve(out, 'game');
 const outShots = resolve(out, 'screenshots');
-// Resolve symlinks before comparing, so an output path that is an alias of this repository cannot slip past the guard.
-function canonical(path: string): string {
-  let tail = '';
-  let head = resolve(path);
-  for (;;) {
-    try {
-      return join(realpathSync(head), tail);
-    } catch {
-      const up = resolve(head, '..');
-      if (up === head) return join(head, tail);
-      tail = join(head.slice(up.length).replace(/^[\\/]+/, ''), tail);
-      head = up;
-    }
-  }
-}
 function overlaps(a: string, b: string): boolean {
   const rel = relative(a, b);
   // a name such as "..cache" is inside the tree; only the parent itself starts with ".." plus a separator
   return rel === '' || (rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel));
 }
-// Compare the two destination trees with the two source trees, so a wide output folder is allowed
-// as long as out/game and out/screenshots land outside this repository.
-const dstGame = canonical(outGame);
-const dstShots = canonical(outShots);
-const realSrcGame = canonical(srcGame);
-const realSrcShots = canonical(srcShots);
+// Resolve symlinks before comparing, so an output path that is an alias of this repository cannot slip past the
+// guard. The output folder is created first so its real path is known; its game/ and screenshots/ children are
+// plain joins under it (they are cleared below), and the source trees exist.
+mkdirSync(out, { recursive: true });
+const realOut = realpathSync(out);
+const dstGame = join(realOut, 'game');
+const dstShots = join(realOut, 'screenshots');
+const realSrcGame = realpathSync(srcGame);
+const realSrcShots = realpathSync(srcShots);
 if (overlaps(dstGame, realSrcGame) || overlaps(realSrcGame, dstGame) ||
     overlaps(dstGame, realSrcShots) || overlaps(realSrcShots, dstGame) ||
     overlaps(dstShots, realSrcGame) || overlaps(realSrcGame, dstShots) ||
@@ -60,7 +48,6 @@ if (overlaps(dstGame, realSrcGame) || overlaps(realSrcGame, dstGame) ||
   process.exit(1);
 }
 
-mkdirSync(out, { recursive: true });
 // start from a clean slate so a previous run's files cannot linger in the hand-in folder
 rmSync(outGame, { recursive: true, force: true });
 rmSync(outShots, { recursive: true, force: true });

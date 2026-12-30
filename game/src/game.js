@@ -261,6 +261,14 @@ export class Match {
     const result = Match.evaluateStones(finalStones);
     const own = match.currentTeam;
     const opp = other(own);
+    // the sixteenth delivery of a regulation end is scored at once, so position has no future value: only the
+    // points this stone settles and who holds the hammer next end count
+    if (match.throwIndex === RULES.stonesPerTeam * 2 - 1 && match.endNumber < RULES.ends) {
+      const gained = result.team === own ? result.points : 0;
+      const conceded = result.team === opp ? result.points : 0;
+      const keepsHammer = result.team !== own; // a blank end or an opponent's score leaves us the hammer
+      return (gained - conceded) * 4 + (keepsHammer ? 1.2 : -1.2);
+    }
     if (result.team === own) score += 2.2 + result.points * 1.4;
     else if (result.team === opp) score -= 2.2 + result.points * 1.4;
     for (const s of finalStones) {
@@ -276,8 +284,7 @@ export class Match {
     }
     // a front guard between the hog line and the house (not a stone already in the rings) is worth a little
     for (const s of finalStones) {
-      if (s.y > SHEET.farHog && s.y < far - 0.2 && Math.abs(s.x) < SHEET.halfWidth &&
-        Math.hypot(s.x, s.y - far) > SHEET.ring12 + SHEET.stoneRadius) {
+      if (s.y > SHEET.farHog && s.y < far - 0.2 && Math.hypot(s.x, s.y - far) > SHEET.ring12 + SHEET.stoneRadius) {
         score += s.team === own ? 0.16 : -0.1;
       }
     }
@@ -285,12 +292,14 @@ export class Match {
     if (!finalStones.some(s => s.id === 'trace')) score -= 0.6;
     // on the very last delivery of the match, the result of the match outweighs any extra points
     if (match.throwIndex === RULES.stonesPerTeam * 2 - 1 && match.endNumber >= RULES.ends) {
-      const gainRed = result.team === 'red' ? result.points : 0;
-      const gainGold = result.team === 'gold' ? result.points : 0;
-      const redFinal = match.total('red') + gainRed;
-      const goldFinal = match.total('gold') + gainGold;
-      const ownFinal = own === 'red' ? redFinal : goldFinal;
-      const oppFinal = own === 'red' ? goldFinal : redFinal;
+      // totals before this throw plus the points this one stone awards; the end's points go to a single side,
+      // so a level game is won by whichever side this stone leaves closer
+      const beforeOwn = match.total(own);
+      const beforeOpp = match.total(opp);
+      const ownGain = result.team === own ? result.points : 0;
+      const oppGain = result.team === opp ? result.points : 0;
+      const ownFinal = beforeOwn + ownGain;
+      const oppFinal = beforeOpp + oppGain;
       const extraLeft = match.endNumber < RULES.ends + RULES.maxExtraEnds; // another extra end can still be played
       if (ownFinal > oppFinal) score += 30;
       else if (ownFinal === oppFinal) score += extraLeft ? 6 : 0; // level with an extra end left is not a loss

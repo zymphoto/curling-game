@@ -14,8 +14,23 @@ export class Renderer {
     this.stars = null;
     this.drawAimMark = false; // set by main.js while a human aims with the guide switched off
     this.resize();
-    // initial scale only; later resizes leave the camera to updateCamera's smoothing
-    this.cam.scale = Math.min(this.h * 0.8 / 12.5, this.w * 0.72 / (SHEET.halfWidth * 2));
+    // open on the same house view updateCamera settles on, so the first frame is already still and a capture
+    // does not depend on how long the page has been open
+    const narrow = this.w <= 720;
+    const bar = this.touchReserve();
+    const clearW = Math.max(narrow ? 100 : this.w * 0.35, this.w - 2 * this.gaugeReserve());
+    const sheetHalf = SHEET.halfWidth + 0.35;
+    const short = this.h <= 560;
+    const topPad = short ? 96 : 0;
+    const botPad = Math.max(short ? 36 : 0, bar > 0 ? bar + 6 : 0);
+    const fitScale = short ? Math.max(12, (this.h - topPad - botPad) / 8.2) : this.h * 0.8 / 8.2;
+    this.cam.scale = Math.min(fitScale, clearW / (sheetHalf * 2));
+    this.cam.y = short ? SHEET.farBack - (this.h * 0.86 - topPad) / this.cam.scale : 22.8;
+    if (!short && bar > 0) {
+      const hogY = this.h * 0.86 - (SHEET.farHog - this.cam.y) * this.cam.scale;
+      const limit = this.h - bar;
+      if (hogY > limit) this.cam.y -= (hogY - limit) / this.cam.scale;
+    }
   }
 
   resize() {
@@ -26,6 +41,7 @@ export class Renderer {
     this.canvas.height = Math.round(h * dpr);
     this.w = w;
     this.h = h;
+    this.gaugeReserveLast = 0; // a resize can move the gauge, so measure it again
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -37,12 +53,17 @@ export class Renderer {
   }
 
   // Width the gauge takes up on the right, measured from the page so the sheet never runs under it.
+  invalidateGauge() {
+    this.gaugeReserveLast = 0;
+  }
   gaugeReserve() {
     const el = typeof document !== 'undefined' ? document.getElementById('gauge') : null;
     if (!el || !el.getBoundingClientRect) return 92;
+    // measured once per layout: resize() and a change of overlay clear the cache, so no layout is forced per frame
+    if (this.gaugeReserveLast) return this.gaugeReserveLast;
     const rect = el.getBoundingClientRect();
     // a gauge with no box (hidden behind a dialog) must not read as a reserve as wide as the viewport
-    if (!rect.width) return this.gaugeReserveLast || 92;
+    if (!rect.width) return 92;
     const canvasLeft = this.canvas.getBoundingClientRect ? this.canvas.getBoundingClientRect().left : 0;
     this.gaugeReserveLast = Math.max(60, this.w - (rect.left - canvasLeft) + 8);
     return this.gaugeReserveLast;
@@ -320,7 +341,7 @@ export class Renderer {
     // a soft dark edge under the coloured dashes keeps the line readable on the bright ice
     ctx.strokeStyle = 'rgba(4,18,27,0.45)';
     ctx.globalAlpha = 0.9;
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 6;
     ctx.stroke();
     ctx.strokeStyle = team.color;
     ctx.globalAlpha = 0.9;
@@ -344,15 +365,19 @@ export class Renderer {
       ctx.lineTo(last.x - k, last.y + k);
     }
     ctx.stroke();
-    // a shot that ends below the bottom edge leaves only the chevron in view, so name the outcome there
-    if (last.y > this.h - 8) {
+    // a shot that ends behind the hint pill or the touch bar leaves only the chevron in view, so name the outcome there
+    const bar = this.touchReserve();
+    const floor = this.h - 6 - bar - 34; // the hint pill sits along the bottom edge above the touch bar
+    if (last.y > floor) {
       // the outcome comes from where the traced stone really ends, not from the screen position (which also
       // moves while the camera eases); the screen position only decides where the pill goes
       const endPt = preview.path[preview.path.length - 1];
-      const pastHog = endPt.y >= SHEET.farHog;
+      // eligibility uses the trailing edge (y - r must be past the hog line), not the centre
+      const pastHog = endPt.y - SHEET.stoneRadius >= SHEET.farHog;
+      const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius >= SHEET.halfWidth - 0.02 && endPt.y <= SHEET.farBack;
       const text = stays
-        ? (pastHog && endPt.y < SHEET.farHog + 1.5 ? 'Just past the hog' : 'Ends in play')
-        : (pastHog ? 'Through the house' : 'Short of hog');
+        ? (pastHog && endPt.y < SHEET.farHog + 1.5 + SHEET.stoneRadius ? 'Just past the hog' : 'Ends in play')
+        : (pastHog ? (sideOut ? 'Out at the side' : 'Through the house') : 'Short of hog');
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
@@ -361,7 +386,7 @@ export class Renderer {
       const pillW = ctx.measureText(text).width + 20;
       const pillH = 20;
       const px = clamp(last.x - pillW / 2, 6, Math.max(6, this.w - pillW - 6));
-      const py = this.h - 6 - this.touchReserve() - 72;
+      const py = floor - 24;
       ctx.fillStyle = 'rgba(4,18,27,0.78)';
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
@@ -424,7 +449,9 @@ export class Renderer {
       const br = banner && !banner.hidden && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
       this.bannerBottom = br && br.height ? br.bottom + 10 : 0;
     }
-    const py = Math.max(narrow ? 104 : 96, this.bannerBottom || 0);
+    // a short landscape screen fits the house between the banner and the hint, so the legend would sit on the rings
+    if (this.h <= 560) { ctx.restore(); return; }
+    const py = Math.min(Math.max(narrow ? 104 : 96, this.bannerBottom || 0), this.h - 40);
     ctx.fillStyle = 'rgba(4,18,27,0.72)';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);

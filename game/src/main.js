@@ -5,6 +5,7 @@ import { Renderer } from './render.js';
 
 const $ = (id) => document.getElementById(id.startsWith('#') ? id.slice(1) : id);
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
+const round3 = (v) => Math.round(v * 1000) / 1000; // keeps repeated keyboard steps from drifting (0.46 + 22 x -0.005 stays 0.35)
 
 let match = null;
 let renderer = null;
@@ -130,6 +131,7 @@ function showOverlay(name) {
   });
   // the title hides the in-match HUD instead of showing the last match's score behind the menu
   if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('title-open', name === 'title');
+  if (renderer) renderer.invalidateGauge(); // the title hides the gauge, so its measured width is re-read next frame
   if (name !== 'none' && OVERLAY_IDS[name]) {
     const el = $(OVERLAY_IDS[name]);
     if (el) {
@@ -148,7 +150,7 @@ let hudCache = {};
 // the title's .keys paragraph is the one copy of the desktop legend; coarse pointers swap in the touch legend
 const keysEl = typeof document !== 'undefined' ? document.querySelector('.keys') : null;
 const KEY_LEGEND = keysEl ? keysEl.textContent.trim() : '';
-const TOUCH_LEGEND = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl and pause';
+const TOUCH_LEGEND = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl, fast-forward and pause';
 function applyMute() {
   if (sfx.master) sfx.master.gain.value = muted ? 0 : 1;
   const b = $('#pause-mute');
@@ -379,8 +381,9 @@ function humanTurn() {
 function computePreview() {
   if (!humanTurn() || !guide) { preview = null; previewKey = ''; return; }
   // stone positions are part of the key, so a stone moved by the last shot always redraws the guide
-  const stonesKey = match.stones.map(s => `${s.id}:${s.x.toFixed(2)}:${s.y.toFixed(2)}`).join(',');
-  const key = [match.shot.x.toFixed(3), match.shot.weight.toFixed(3), match.shot.spin, match.ice.toFixed(3), match.throwIndex, stonesKey].join('|');
+  // exact values, not rounded ones: two shots that differ below the rounding still trace differently
+  const stonesKey = match.stones.map(s => `${s.id}:${s.x}:${s.y}`).join(',');
+  const key = [match.shot.x, match.shot.weight, match.shot.spin, match.ice, match.throwIndex, stonesKey].join('|');
   if (preview && key === previewKey) return;
   // a full trace costs about 2 ms with a house full of stones, so the guide is redrawn on every change of line
   previewKey = key;
@@ -419,10 +422,11 @@ function bindInput() {
     return e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
   };
   // Mouse: move to aim, press to deliver and keep holding to sweep. Touch and pen: drag to aim, lift to deliver, hold to sweep.
-  const lastMouse = { x: null, y: null }; // where the mouse was last aimed, so a still click keeps the keyboard line
+  const turnKey = () => match.endNumber + ':' + match.throwIndex + ':' + match.currentTeam;
+  const lastMouse = { x: null, y: null, turn: '' }; // where the mouse was last aimed this turn, so a still click keeps the keyboard line
   canvas.addEventListener('pointermove', (e) => {
     if (!humanTurn()) return;
-    if (e.pointerType === 'mouse') { lastMouse.x = e.clientX; lastMouse.y = e.clientY; }
+    if (e.pointerType === 'mouse') { lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey(); }
     if (e.pointerType === 'mouse' || (touchAiming && e.pointerId === touchPointerId)) aimFrom(e);
   });
   canvas.addEventListener('pointerdown', (e) => {
@@ -433,8 +437,9 @@ function bindInput() {
     if (humanTurn()) {
       if (e.pointerType === 'mouse') {
         // a click with the mouse at rest keeps the line the arrow keys set; a moved mouse already aimed on pointermove
-        if (lastMouse.x !== e.clientX || lastMouse.y !== e.clientY) aimFrom(e);
-        lastMouse.x = e.clientX; lastMouse.y = e.clientY;
+        // a still click keeps the keyboard line only within the same turn; a new turn starts from the reset shot
+        if (lastMouse.x !== e.clientX || lastMouse.y !== e.clientY || lastMouse.turn !== turnKey()) aimFrom(e);
+        lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey();
         deliver();
         mouseSweep = true; // keeping the button down keeps the broom going
         sweepPointerId = e.pointerId;
@@ -512,16 +517,17 @@ function bindInput() {
         }
         break;
       // Shift makes every arrow step five times finer: 1 cm of line and half a percent of weight
-      case 'ArrowLeft': if (humanTurn()) match.shot.x = clamp(match.shot.x - (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6); break;
-      case 'ArrowRight': if (humanTurn()) match.shot.x = clamp(match.shot.x + (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6); break;
-      case 'ArrowUp': if (humanTurn()) match.shot.weight = clamp(match.shot.weight + (e.shiftKey ? 0.005 : 0.02), 0.05, 1); break;
-      case 'ArrowDown': if (humanTurn()) match.shot.weight = clamp(match.shot.weight - (e.shiftKey ? 0.005 : 0.02), 0.05, 1); break;
+      case 'ArrowLeft': if (humanTurn()) match.shot.x = round3(clamp(match.shot.x - (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6)); break;
+      case 'ArrowRight': if (humanTurn()) match.shot.x = round3(clamp(match.shot.x + (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6)); break;
+      case 'ArrowUp': if (humanTurn()) match.shot.weight = round3(clamp(match.shot.weight + (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); break;
+      case 'ArrowDown': if (humanTurn()) match.shot.weight = round3(clamp(match.shot.weight - (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); break;
       case 'KeyQ': if (humanTurn()) match.shot.spin = -1; break;
       case 'KeyE': if (humanTurn()) match.shot.spin = 1; break;
       case 'KeyG': if (isPlaying()) { guide = !guide; preview = null; previewKey = ''; } break;
       case 'KeyF': if (isPlaying() && match.phase === 'slide') fast = true; break;
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':
+        if (overlay === 'end' || overlay === 'final') { advanceOverlay(); break; }
         if (overlay === 'none' || overlay === 'pause') {
           paused = overlay === 'none';
           sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false;
@@ -534,6 +540,7 @@ function bindInput() {
       case 'NumpadEnter':
         if (onControl) break; // a focused button handles its own Enter activation
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); }
+        else if (overlay === 'pause') { paused = false; aiDelay = 0; showOverlay('none'); e.preventDefault(); }
         else if (humanTurn()) deliver();
         break;
     }
@@ -770,6 +777,7 @@ function applyDemo(name) {
       match.phase = 'complete';
       match.winner = 'red';
       match.message = 'Frostwick wins 5–2';
+      updateHud();
       updateFinalCard();
       showOverlay('final');
       break;
