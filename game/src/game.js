@@ -13,6 +13,8 @@ export function makeRng(seed) {
 
 function other(team) { return team === 'red' ? 'gold' : 'red'; }
 export function endLabel(n) { return n > RULES.ends ? `Extra end ${n - RULES.ends}` : `End ${n}`; }
+// Closest-stone comparisons closer than this are a tie; one tolerance is used for every comparison.
+const CLOSE_EPS = 1e-4;
 
 export class Match {
   constructor({ seed, difficulty = 'provincial', mode = 'ai' } = {}) {
@@ -222,14 +224,15 @@ export class Match {
       else goldBest = Math.min(goldBest, s.dist);
     }
     // Opposing stones equally close to the button cannot be measured apart: the end is blank.
-    if (Math.abs(redBest - goldBest) < 1e-4) {
+    // one measurement tolerance for both comparisons: stones closer than this cannot be told apart
+    if (Math.abs(redBest - goldBest) < CLOSE_EPS) {
       return { team: null, points: 0, blank: true, dist: Math.min(redBest, goldBest) };
     }
     const team = redBest < goldBest ? 'red' : 'gold';
     const oppDist = team === 'red' ? goldBest : redBest;
     let points = 0;
     for (const s of house) {
-      if (s.team === team && s.dist < oppDist - 1e-9) points++;
+      if (s.team === team && s.dist < oppDist - CLOSE_EPS) points++;
     }
     if (points === 0) return { team: null, points: 0, blank: true, dist: Math.min(redBest, goldBest) };
     return { team, points, blank: false, dist: team === 'red' ? redBest : goldBest };
@@ -283,6 +286,18 @@ export class Match {
     }
     // small penalty for leaving the delivered stone out of play
     if (!finalStones.some(s => s.id === 'trace')) score -= 0.6;
+    // on the very last delivery of the match, the result of the match outweighs any extra points
+    if (match.throwIndex === RULES.stonesPerTeam * 2 - 1 && match.endNumber >= RULES.ends) {
+      const gainRed = result.team === 'red' ? result.points : 0;
+      const gainGold = result.team === 'gold' ? result.points : 0;
+      const redFinal = match.total('red') + gainRed;
+      const goldFinal = match.total('gold') + gainGold;
+      const ownFinal = own === 'red' ? redFinal : goldFinal;
+      const oppFinal = own === 'red' ? goldFinal : redFinal;
+      if (ownFinal > oppFinal) score += 30;
+      else if (ownFinal === oppFinal) score += 6; // level means another extra end, not a loss
+      else score -= 30;
+    }
     return score;
   }
 
@@ -296,23 +311,23 @@ export class Match {
     shot.x += (match.rng() - 0.5) * 2 * angleErrMetres;
     shot.weight += (match.rng() - 0.5) * 2 * diff.weightError;
     shot.x = Math.max(-1.6, Math.min(1.6, shot.x));
-    shot.weight = Math.max(0.05, Math.min(1, shot.weight));
+    shot.weight = Math.max(0.28, Math.min(1, shot.weight)); // stay inside the band the AI actually evaluated
     return shot;
   }
 
-  static chooseAiShot(match) {
-    let best = null;
-    let bestScore = -Infinity;
-    for (const cand of Match.aiCandidates()) {
-      const score = Match.aiScore(match, cand);
-      if (score > bestScore) { bestScore = score; best = cand; }
+  // A finer second pass around the best grid shot: five lines and three weights at its own curl.
+  static aiRefine(best) {
+    if (!best) return [];
+    const out = [];
+    for (const dx of [-0.2, -0.1, 0, 0.1, 0.2]) {
+      for (const dw of [-0.03, 0, 0.03]) {
+        out.push({
+          x: Math.max(-1.5, Math.min(1.5, best.x + dx)),
+          weight: Math.max(0.28, Math.min(0.88, best.weight + dw)),
+          spin: best.spin,
+        });
+      }
     }
-    return Match.finishAiShot(match, best);
-  }
-
-  static aiTakeShot(match) {
-    match.shot = Match.chooseAiShot(match);
-    match.deliver({ noVariance: true });
+    return out;
   }
 }
-export function aiTakeShot(match) { Match.aiTakeShot(match); }

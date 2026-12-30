@@ -30,20 +30,21 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Left / Right, Up / Down | Fine-tune line and weight from the keyboard |
 | Q / E | Curl left / curl right |
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
-| Touch | Drag to aim, lift to deliver, hold to sweep; on-screen buttons switch curl and pause |
+| Touch | Drag to aim, lift to deliver, hold to sweep; on-screen buttons switch curl, hold Fast to speed a slide up, and pause |
 | G | Toggle the aim guide (predicted path) |
 | F (hold) | Fast-forward the slide |
 | M | Mute / unmute |
 | Esc | Pause and resume |
 | Enter / Space | Continue from an end card or the final card |
 
+The broom only bites while the delivered stone is sliding fast (roughly 1.8 to 6.8 m/s, the stretch where the weight gauge reads Draw and above); sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
 ## Rules
 
 - Four ends, eight stones per team, alternating delivery, the team without the hammer throws first.
 - A delivered stone has to cross the far hog line completely, or strike a stone already in play; once it is in play it stays in play even if it is knocked back behind the hog line. A stone that stops short without crossing the hog or touching a stone in play is removed when the delivery ends; a stone whose outer edge touches a side board, or that crosses the back line completely, leaves play at once.
 - Only stones inside the 12-foot ring (or biting it) score. The team with the stone closest to the button scores one point for every stone it has closer than the opponent's best. If the closest stones from opposing teams are equally close to the button, the end is blank and the hammer stays put.
-- Every human delivery carries a small random release error, a few centimetres either way; the AI's chosen shot is delivered exactly, with only the difficulty's own error added.
-- The hammer passes to the team that did not score. A tie after four ends goes to extra ends, up to four; a match still level after the fourth extra end is recorded as a tie.
+- Every human delivery carries a tiny random error in release speed, worth a few centimetres of draw; the AI's chosen shot is delivered exactly, with only the difficulty's own error added.
+- The hammer passes to the team that did not score. A tie after four ends goes to extra ends, up to four; a match still level after the fourth extra end ends all square.
 - The game uses a simplified rule set: there is no free-guard-zone restriction on the first stones of an end.
 
 ## Screenshots
@@ -58,8 +59,8 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 ## How it works
 
 - `game/src/config.js` - sheet geometry (2.375 m half width, 21.9456 m far hog line, 28.3464 m tee, 30.1752 m back line), physics constants, the weight-to-release-speed table, teams, difficulty settings.
-- `game/src/physics.js` - the stone simulation at 120 Hz: ice-dependent deceleration, curl acceleration perpendicular to travel, sweep that cuts deceleration and curl while the stone is fast, equal-mass stone collisions with restitution and tangential friction (equal and opposite on the two stones, so momentum is conserved), and the sheet boundary (a stone whose edge reaches a side board, or that crosses the back line, leaves play at once). `traceShot` runs the same simulation on clones to predict a shot for the guide and for the AI.
-- `game/src/game.js` - the match: ends, hammer, throw order, sweeping stamina, house scoring with blank ends and tied closest stones, extra ends, and the AI, which scores a grid of candidate shots (seven lines, eight weights from guards to big takeouts, both curls) on the same unswept trace the guide shows, rewards a front guard a little, and then adds an error that depends on the difficulty. The search is spread over several frames to keep frame times smooth.
+- `game/src/physics.js` - the stone simulation at 120 Hz: ice-dependent deceleration, curl acceleration perpendicular to travel, sweep that cuts deceleration and curl while the stone is fast, equal-mass stone collisions with restitution and tangential friction (equal and opposite on the two stones, so momentum is conserved) followed by a short separation pass so no two stones are left overlapping, and the sheet boundary (a stone whose edge reaches a side board, or that crosses the back line, leaves play at once). `traceShot` runs the same simulation on clones to predict a shot for the guide and for the AI.
+- `game/src/game.js` - the match: ends, hammer, throw order, sweeping stamina, house scoring with blank ends and tied closest stones, extra ends, and the AI, which scores a grid of candidate shots (seven lines, eight weights from guards to big takeouts, both curls) on the same unswept trace the guide shows, rewards a front guard a little, and then adds an error that depends on the difficulty. The search is spread over several frames to keep frame times smooth, a finer second pass around the best grid shot sharpens its line and weight, and on the last delivery of the match the AI values winning the match over extra points.
 - `game/src/render.js` - the canvas renderer: night sky and aurora, the sheet seen from above with hog line, tee line, back line and the rings, stones with their handles and rotation, the aim guide, the brush trail and the sweeping glow. The camera follows the delivered stone and settles on the house when it stops.
 - `game/src/main.js` - DOM wiring, input, the requestAnimationFrame loop, WebAudio sound (release, collisions, sweeping noise, chimes) and the HUD.
 - `game/index.html`, `game/styles.css` - the page and the theme.

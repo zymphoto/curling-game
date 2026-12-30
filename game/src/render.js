@@ -44,6 +44,13 @@ export class Renderer {
     return Math.max(60, this.w - (rect.left - canvasLeft) + 8);
   }
 
+  // Pixels above the bottom edge taken by the touch bar, 0 when it is hidden or the pointer is fine.
+  touchReserve() {
+    const el = typeof document !== 'undefined' ? document.getElementById('touch-controls') : null;
+    if (!el || el.hidden || !el.getBoundingClientRect) return 0;
+    const rect = el.getBoundingClientRect();
+    return rect.height ? this.h - rect.top + 10 : 0;
+  }
   updateCamera(match, dt) {
     // The gauge sits on the right, so the sheet only gets the width the gauge leaves free.
     // The sheet is centred on the canvas, so it needs that clearance on both sides.
@@ -51,7 +58,14 @@ export class Renderer {
     const gauge = this.gaugeReserve();
     const clearW = Math.max(narrow ? 100 : this.w * 0.35, this.w - 2 * gauge);
     const sheetHalf = SHEET.halfWidth + 0.35; // the sheet plus its boards
-    const houseScale = Math.min(this.h * 0.8 / 8.2, clearW / (sheetHalf * 2));
+    // A short landscape screen has the scoreboard and banner at the top and the hint pill at the bottom, so the
+    // house is fitted between them instead of to a fixed fraction of the canvas height.
+    const short = this.h <= 560;
+    const bar = this.touchReserve();
+    const topPad = short ? 96 : 0;
+    const botPad = Math.max(short ? 36 : 0, bar > 0 ? bar + 6 : 0);
+    const fitScale = short ? Math.max(12, (this.h - topPad - botPad) / 8.2) : this.h * 0.8 / 8.2;
+    const houseScale = Math.min(fitScale, clearW / (sheetHalf * 2));
     const slideScale = Math.min(this.h * 0.8 / 10.5, clearW * 0.92 / (sheetHalf * 2));
     let ty;
     let ts;
@@ -68,6 +82,15 @@ export class Renderer {
     } else if (match.phase === 'aim' || match.phase === 'endOver' || match.phase === 'complete') {
       ty = 22.8;
       ts = houseScale;
+      if (short) {
+        // put the back line just under the banner so the whole house and the hog line stay in view
+        ty = SHEET.farBack - (this.h * 0.86 - topPad) / ts;
+      } else if (bar > 0) {
+        // the touch bar lies over the bottom of the sheet: lift the view until the hog line clears it
+        const hogY = this.h * 0.86 - (SHEET.farHog - ty) * ts;
+        const limit = this.h - bar;
+        if (hogY > limit) ty -= (hogY - limit) / ts;
+      }
     } else {
       ty = this.cam.y;
       ts = this.cam.scale;
@@ -344,26 +367,20 @@ export class Renderer {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const tw = ctx.measureText(text).width;
-    const sw = 16; // a short dashed sample of the guide line
-    const pillW = sw + tw + 22;
+    const pillW = tw + 20;
     const pillH = 20;
     const px = narrow ? 10 : 14;
-    const py = narrow ? 104 : 96; // clear of the scoreboard and the banner above
+    // clear of the scoreboard and the banner, whose height depends on the layout
+    const banner = typeof document !== 'undefined' ? document.getElementById('banner') : null;
+    const br = banner && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
+    const py = Math.max(narrow ? 104 : 96, br && br.height ? br.bottom + 10 : 0);
     ctx.fillStyle = 'rgba(4,18,27,0.72)';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
     else ctx.rect(px, py, pillW, pillH);
     ctx.fill();
-    ctx.strokeStyle = team.light;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(px + 8, py + pillH / 2);
-    ctx.lineTo(px + 8 + sw, py + pillH / 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
     ctx.fillStyle = team.light;
-    ctx.fillText(text, px + sw + 14, py + pillH / 2 + 0.5);
+    ctx.fillText(text, px + 10, py + pillH / 2 + 0.5);
     ctx.restore();
   }
 

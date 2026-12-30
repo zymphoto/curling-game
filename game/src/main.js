@@ -1,6 +1,6 @@
 import { SHEET, PHYS, RULES, TEAMS, speedFromWeight, weightBandOf } from './config.js';
 import { traceShot, createStone } from './physics.js';
-import { Match, endLabel } from './game.js';
+import { Match, endLabel, makeRng } from './game.js';
 import { Renderer } from './render.js';
 
 const $ = (id) => document.getElementById(id.startsWith('#') ? id.slice(1) : id);
@@ -168,6 +168,8 @@ function updateHud() {
       goldSpan.textContent = match.scores.gold[i - 1] ?? '·';
       li.appendChild(redSpan);
       li.appendChild(goldSpan);
+      // screen readers get the end spelled out instead of two bare numbers
+      li.setAttribute('aria-label', `${endLabel(i)}: ${TEAMS.red.name} ${redSpan.textContent}, ${TEAMS.gold.name} ${goldSpan.textContent}`);
       endsEl.appendChild(li);
     }
     hudCache.endKey = endKey;
@@ -203,7 +205,7 @@ function updateHud() {
   let hint = '';
   switch (match.phase) {
     case 'aim': hint = aiTurn ? 'Halloway is lining up the shot…' : (coarsePointer ? 'Drag to aim · release to deliver' : 'Move the mouse to aim · click or Enter to deliver · Q/E curl · G guide'); break;
-    case 'slide': hint = aiTurn ? "Halloway's stone is on its way…" : (coarsePointer ? 'Hold the ice to sweep' : 'Hold Space or the mouse button to sweep · F fast-forward'); break;
+    case 'slide': hint = aiTurn ? "Halloway's stone is on its way…" : (coarsePointer ? 'Hold the ice to sweep · hold Fast to speed up' : 'Hold Space or the mouse button to sweep · F fast-forward'); break;
     case 'endOver': hint = coarsePointer ? 'Tap Continue to keep playing' : 'Press Enter or Space to continue'; break;
     case 'complete': hint = coarsePointer ? 'Tap Back to the title' : 'Press Enter or Space to return to the title'; break;
     default: hint = '';
@@ -215,6 +217,14 @@ function updateHud() {
     const pad = $('#touch-controls');
     if (pad) pad.hidden = hideTouch;
     hudCache.hideTouch = hideTouch;
+  }
+  // the fast-forward button only appears while a stone is sliding
+  const showFast = !hideTouch && match.phase === 'slide';
+  if (hudCache.showFast !== showFast) {
+    const fb = $('#touch-fast');
+    if (fb) fb.hidden = !showFast;
+    if (!showFast) fast = false;
+    hudCache.showFast = showFast;
   }
 }
 
@@ -234,7 +244,7 @@ function updateEndCard() {
   const title = $('#end-title');
   const body = $('#end-body');
   const le = match.lastEnd || { endNumber: match.endNumber, team: null, points: 0, blank: true };
-  const label = le.endNumber > RULES.ends ? `Extra end ${le.endNumber - RULES.ends}` : `End ${le.endNumber}`;
+  const label = endLabel(le.endNumber);
   title.textContent = le.blank ? `${label} · blank end` : `${label} · ${TEAMS[le.team].name} scores ${le.points}`;
   const totalRed = match.total('red');
   const totalGold = match.total('gold');
@@ -264,7 +274,7 @@ function updateFinalCard() {
   if (!cols) return;
   const table = document.createElement('table');
   const head = table.insertRow();
-  for (const label of ['', ...Array.from({ length: cols }, (_, i) => (i + 1 > RULES.ends ? `E${i + 1 - RULES.ends}` : String(i + 1))), 'T']) {
+  for (const label of ['', ...Array.from({ length: cols }, (_, i) => (i + 1 > RULES.ends ? `E${i + 1 - RULES.ends}` : String(i + 1))), 'Total']) {
     const th = document.createElement('th');
     th.textContent = label;
     head.appendChild(th);
@@ -393,7 +403,7 @@ function bindInput() {
     if (e.pointerType !== 'mouse' && touchAiming && e.pointerId === touchPointerId) {
       touchAiming = false;
       touchPointerId = null;
-      if (humanTurn()) deliver();
+      if (humanTurn()) { aimFrom(e); deliver(); } // deliver from the lift point, not the last move
     }
     // only the pointer that holds the broom can let go of it
     if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
@@ -403,7 +413,12 @@ function bindInput() {
     if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
   });
   window.addEventListener('pointerup', (e) => {
-    if (e.pointerId === touchPointerId) { touchAiming = false; touchPointerId = null; }
+    if (e.pointerId === touchPointerId) {
+      // the finger lifted outside the canvas (no pointer capture): still deliver from where it lifted
+      if (touchAiming && humanTurn()) { aimFrom(e); deliver(); }
+      touchAiming = false;
+      touchPointerId = null;
+    }
     if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
   });
   window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false); });
@@ -499,6 +514,15 @@ function bindInput() {
     sfx.sweep(false);
     showOverlay('pause');
   });
+  // hold the Fast button to play a slide at four times the speed, as the F key does
+  const fastBtn = $('#touch-fast');
+  if (fastBtn) {
+    const stopFast = () => { fast = false; };
+    fastBtn.addEventListener('pointerdown', (e) => { if (isPlaying() && match.phase === 'slide') fast = true; e.preventDefault(); });
+    fastBtn.addEventListener('pointerup', stopFast);
+    fastBtn.addEventListener('pointercancel', stopFast);
+    fastBtn.addEventListener('pointerleave', stopFast);
+  }
 }
 function update(dt) {
   if (!match) return;
@@ -508,13 +532,19 @@ function update(dt) {
       preview = null;
       previewKey = '';
       // the search runs a small slice of candidates per frame (about 8 ms for four), so no single frame stalls on 100+ traces
-      if (!aiPlan) aiPlan = { list: Match.aiCandidates(), i: 0, best: null, bestScore: -Infinity };
+      if (!aiPlan) aiPlan = { list: Match.aiCandidates(), i: 0, best: null, bestScore: -Infinity, refined: false };
       for (let n = 0; n < 4 && aiPlan.i < aiPlan.list.length; n++, aiPlan.i++) {
         const cand = aiPlan.list[aiPlan.i];
         const score = Match.aiScore(match, cand);
         if (score > aiPlan.bestScore) { aiPlan.bestScore = score; aiPlan.best = cand; }
       }
-      if (aiPlan.i >= aiPlan.list.length && aiDelay > 0.8) {
+      if (aiPlan.i >= aiPlan.list.length && !aiPlan.refined) {
+        // a second, finer pass around the best grid shot sharpens the line and the weight
+        aiPlan.list = Match.aiRefine(aiPlan.best);
+        aiPlan.i = 0;
+        aiPlan.refined = true;
+      }
+      if (aiPlan.refined && aiPlan.i >= aiPlan.list.length && aiDelay > 0.8) {
         const shot = Match.finishAiShot(match, aiPlan.best);
         aiPlan = null;
         aiDelay = 0;
@@ -573,7 +603,6 @@ function update(dt) {
       fast = false; sweepHeld = false; mouseSweep = false; sweepPointerId = null;
     }
     if (match.phase === 'endOver') { updateEndCard(); showOverlay('end'); }
-    if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   }
 }
 
@@ -593,6 +622,7 @@ function applyDemo(name) {
   if (!match) return;
   clearTransient();
   match.ice = 0.972; // pin the ice so a demo query always poses the same scene
+  match.rng = makeRng(20261230); // and reseed the match so nothing random is left over from the start
   switch (name) {
     case 'aim': {
       // Frostwick scored in end 2, so Halloway holds the hammer in end 3

@@ -64,6 +64,7 @@ mkdirSync(out, { recursive: true });
 // start from a clean slate so a previous run's files cannot linger in the hand-in folder
 rmSync(outGame, { recursive: true, force: true });
 rmSync(outShots, { recursive: true, force: true });
+rmSync(join(out, 'dossier.json'), { force: true }); // a failed run must not leave the previous dossier behind
 cpSync(srcGame, outGame, { recursive: true });
 mkdirSync(outShots, { recursive: true });
 if (existsSync(srcShots)) cpSync(srcShots, outShots, { recursive: true });
