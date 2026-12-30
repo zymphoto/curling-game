@@ -162,7 +162,7 @@ function showOverlay(name) {
 
 let hudCache = {};
 // the title's .keys paragraph is the one copy of the desktop legend; coarse pointers swap in the touch legend
-const keysEl = typeof document !== 'undefined' ? document.querySelector('.keys') : null;
+const keysEl = typeof document !== 'undefined' ? (document.getElementById('title-keys') || document.querySelector('.keys')) : null;
 const KEY_LEGEND = keysEl ? keysEl.textContent.trim() : '';
 const TOUCH_LEGEND = 'Drag across for line, up for more weight · lift to deliver · hold to sweep · buttons switch curl, fast-forward (while a stone slides) and pause';
 const PAUSE_LEGEND = 'Enter or Esc resumes · M mute/unmute';
@@ -172,10 +172,10 @@ function applyMute() {
   if (b) b.textContent = muted ? 'Unmute sound' : 'Mute sound';
   const chip = $('#mute-chip');
   if (chip) chip.hidden = !muted;
-  hudCache.muted = muted; // kept in sync here because updateHud is skipped while paused or on a dialog
+  hudCache.muted = muted; // set here too so the chip is right immediately, not only on the next HUD tick
 }
 function applyPointerHints() {
-  const keys = document.querySelector('.keys');
+  const keys = keysEl || document.querySelector('.keys');
   if (keys) keys.textContent = coarsePointer ? TOUCH_LEGEND : KEY_LEGEND;
   const pauseKeys = $('#pause-keys');
   if (pauseKeys) pauseKeys.textContent = coarsePointer ? 'Tap Back to the rink to resume · Tap Mute sound or Unmute sound to change audio' : PAUSE_LEGEND;
@@ -220,7 +220,8 @@ function updateHud() {
   }
   if (hudCache.message !== match.message) { $('#banner').textContent = match.message; hudCache.message = match.message; }
   // the gauge belongs to a throw: behind an end card or the final card it reads blank instead of the last shot
-  const liveThrow = isPlaying() && (match.phase === 'aim' || match.phase === 'slide'); // paused or behind a dialog the gauge reads blank
+  // paused, behind a dialog, or the AI still choosing its shot: the gauge reads blank
+  const liveThrow = isPlaying() && (match.phase === 'slide' || (match.phase === 'aim' && (mode === 'two' || match.currentTeam === 'red')));
   const weight = liveThrow ? (match.shot?.weight ?? 0) : 0;
   const band = liveThrow ? weightBandOf(weight).name : '—';
   if (hudCache.band !== band) { $('#weight-band').textContent = band; hudCache.band = band; }
@@ -367,13 +368,17 @@ const warnedSeeds = new Set();
 // matches started after that get a fresh seed, so "Play again" never replays the same game.
 function seedFromQuery(consume = true) {
   const raw = queryParams().get('seed');
-  if (raw !== null && raw.trim() !== '' && !(consume && querySeedUsed)) {
-    const n = Number(raw);
-    if (Number.isFinite(n)) {
-      if (consume) querySeedUsed = true;
-      return n;
+  if (raw !== null && !(consume && querySeedUsed)) {
+    if (raw.trim() === '') {
+      if (!warnedSeeds.has(raw)) { warnedSeeds.add(raw); console.warn('Ignoring empty seed'); }
+    } else {
+      const n = Number(raw);
+      if (Number.isFinite(n)) {
+        if (consume) querySeedUsed = true;
+        return n;
+      }
+      if (!warnedSeeds.has(raw)) { warnedSeeds.add(raw); console.warn(`Ignoring non-numeric seed "${raw}"`); }
     }
-    if (!warnedSeeds.has(raw)) { warnedSeeds.add(raw); console.warn(`Ignoring non-numeric seed "${raw}"`); }
   }
   return (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
 }
@@ -478,7 +483,7 @@ function bindInput() {
   // while the aim camera is still easing in after a slide, re-aim from the mouse each frame so the chosen line stays
   // under the cursor; the arrow keys set lastMouse.keys, so a keyboard line is never pulled back to the mouse
   syncAimToMouse = () => {
-    if (lastMouse.x === null || lastMouse.keys || lastMouse.turn !== turnKey() || !humanTurn()) return;
+    if (lastMouse.x === null || lastMouse.keys || lastMouse.turn !== turnKey() || !humanTurn() || touchAiming) return;
     if (lastMouse.cam === camKey()) return;
     lastMouse.cam = camKey();
     aimFrom({ clientX: lastMouse.x, clientY: lastMouse.y });
@@ -504,6 +509,8 @@ function bindInput() {
         mouseSweep = true; // keeping the button down keeps the broom going; the mouse has its own flag, so a touch finger does not take it away
         capture(e);
       } else {
+        if (touchAiming) return; // a second touch or pen during a touch aim never takes over the gesture
+        lastMouse.turn = ''; // the touch aim owns the line now, so the mouse cache no longer reprojects it
         touchAiming = true;
         touchPointerId = e.pointerId;
         aimFrom(e);
@@ -553,6 +560,7 @@ function bindInput() {
     const tag = e.target && e.target.tagName;
     const onControl = tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
     // arrow keys may auto-repeat for fine tuning; every other key acts once per press
+    if (e.repeat && e.code === 'KeyF') { if (isPlaying()) { keyFast = true; syncFast(); } return; } // a held F re-arms after an end card cleared it
     if (e.repeat && !e.code.startsWith('Arrow')) {
       // a held Enter or Space on a focused button would keep activating dialogs as focus moves between them
       if (onControl && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) e.preventDefault();
@@ -590,7 +598,7 @@ function bindInput() {
       case 'ArrowDown': if (humanTurn()) { match.shot.weight = round3(clamp(match.shot.weight - (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); lastMouse.keys = true; } break;
       case 'KeyQ': if (humanTurn()) { match.shot.spin = -1; lastMouse.keys = true; } break;
       case 'KeyE': if (humanTurn()) { match.shot.spin = 1; lastMouse.keys = true; } break;
-      case 'KeyG': if (isPlaying()) { guide = !guide; preview = null; previewKey = ''; } break;
+      case 'KeyG': if (isPlaying() && match.phase === 'aim') { guide = !guide; preview = null; previewKey = ''; } break;
       case 'KeyF': if (isPlaying()) { keyFast = true; syncFast(); } break; // armed from the aim too, so holding F from the release fast-forwards the slide
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':
@@ -776,7 +784,7 @@ function frame(now) {
   if (match && !paused && overlay === 'none' && !demoHold) update(dt);
   if (match) {
     renderer.updateCamera(match, dt, fast ? 4 : 1);
-    if (overlay === 'none' && !paused && !demoHold && humanTurn() && syncAimToMouse) { syncAimToMouse(); computePreview(); } // the trace follows the line the camera just reprojected
+    if (overlay === 'none' && !paused && !demoHold && humanTurn() && !touchAiming && syncAimToMouse) { syncAimToMouse(); computePreview(); } // the trace follows the line the camera just reprojected
     renderer.drawAimMark = humanTurn() && !guide; // with the guide off, the release line is still marked
     renderer.draw({ match, time: now / 1000, preview, sweep: { active: match.sweeping, stamina: match.stamina }, trail });
     updateHud();

@@ -108,6 +108,18 @@ export class Renderer {
     }
     return Math.max(0, this.h - this.hintTop + 2 - 44 - this.touchReserve());
   }
+  // the visible banner's bottom edge, measured once per canvas size, banner text and visibility
+  bannerFloor() {
+    const banner = typeof document !== 'undefined' ? document.getElementById('banner') : null;
+    if (!banner || !banner.getBoundingClientRect) return 0;
+    const key = this.w + '|' + this.h + '|' + (banner.hidden ? '~' : '') + banner.textContent;
+    if (this.bFloorKey !== key) {
+      this.bFloorKey = key;
+      const r = banner.getBoundingClientRect();
+      this.bFloor = r.height ? r.bottom : 0;
+    }
+    return this.bFloor || 0;
+  }
   updateCamera(match, dt, speedMul = 1) {
     // The gauge sits on the right, so the sheet only gets the width the gauge leaves free.
     // The sheet is centred on the canvas, so it needs that clearance on both sides.
@@ -142,7 +154,7 @@ export class Renderer {
       // the scoreboard and banner sit over the top of the sheet and the touch bar over the bottom: lift the view
       // until the hog line clears the bottom limit, and if that pushes the back of the house under the banner,
       // shrink so the whole house fits between the head pad and the bottom limit on any screen, mouse or touch
-      const headPad = 96;
+      const headPad = Math.max(96, this.bannerFloor() + 6); // a wrapped banner on a narrow screen reaches below 96 px
       const limit = this.h - botPad;
       const hogY = this.h * 0.86 - (SHEET.farHog - ty) * ts;
       if (hogY > limit) ty -= (hogY - limit) / ts;
@@ -409,7 +421,7 @@ export class Renderer {
       // moves while the camera eases); the screen position only decides where the pill goes
       const endPt = preview.path[preview.path.length - 1];
       // eligibility uses the trailing edge (y - r must be past the hog line), not the centre
-      const pastHog = endPt.y - SHEET.stoneRadius >= SHEET.farHog;
+      const pastHog = endPt.y - SHEET.stoneRadius > SHEET.farHog; // strict, like removeDead's shortOfHog (<= farHog)
       const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius > SHEET.halfWidth; // the same boundary removeDead uses: only a stone past the side board is out
       const text = stays
         ? (pastHog && endPt.y < SHEET.farHog + 1.5 + SHEET.stoneRadius ? 'Just past the hog' : 'Ends in play')
@@ -492,7 +504,7 @@ export class Renderer {
       const br = banner && !banner.hidden && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
       this.bannerBottom = br && br.height ? br.bottom + 10 : 0;
     }
-    const py = Math.min(Math.max(narrow ? 104 : 96, this.bannerBottom || 0), this.h - 40);
+    const py = Math.min(Math.max(narrow ? 104 : 96, (this.bannerBottom || 0) + 4), this.h - 40);
     ctx.fillStyle = 'rgba(4,18,27,0.72)';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
