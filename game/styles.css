@@ -289,6 +289,8 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
 
 /* HUD layers never intercept pointer input meant for the ice */
 #scoreboard, #banner, #gauge, #hint { pointer-events: none; }
+/* the title screen carries its own look: the in-match HUD steps aside instead of showing an old score */
+body.title-open #scoreboard, body.title-open #gauge, body.title-open #banner, body.title-open #hint, body.title-open #touch-controls { display: none; }
 
 /* On-screen touch buttons, shown only for coarse pointers */
 #touch-controls { position: absolute; left: 50%; bottom: 3.1rem; transform: translateX(-50%); display: flex; gap: 0.5rem; z-index: 3; }

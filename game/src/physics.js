@@ -115,14 +115,17 @@ export function stepWorld(stones, dt, ice, sweep) {
           a.vy -= impY;
           b.vx += impX;
           b.vy += impY;
-          // tangential friction: equal and opposite on the two stones, so momentum is conserved
-          const tx = -ny;
-          const ty = nx;
-          const relTan = rvx * tx + rvy * ty;
-          a.vx += relTan * PHYS.stoneFriction * tx / 2;
-          a.vy += relTan * PHYS.stoneFriction * ty / 2;
-          b.vx -= relTan * PHYS.stoneFriction * tx / 2;
-          b.vy -= relTan * PHYS.stoneFriction * ty / 2;
+          // tangential friction only on a real hit: two stones resting in contact would otherwise creep
+          // along the contact, because the friction acts on their tiny residual velocities
+          if (relNorm < -1e-4) {
+            const tx = -ny;
+            const ty = nx;
+            const relTan = rvx * tx + rvy * ty;
+            a.vx += relTan * PHYS.stoneFriction * tx / 2;
+            a.vy += relTan * PHYS.stoneFriction * ty / 2;
+            b.vx -= relTan * PHYS.stoneFriction * tx / 2;
+            b.vy -= relTan * PHYS.stoneFriction * ty / 2;
+          }
           // A sub-threshold impulse must not leave stale velocity on a resting stone.
           if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true; else { a.vx = 0; a.vy = 0; a.moving = false; }
           if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true; else { b.vx = 0; b.vy = 0; b.moving = false; }
@@ -135,7 +138,7 @@ export function stepWorld(stones, dt, ice, sweep) {
     }
   }
   // separating a later pair can push a stone back into a pair already handled: repeat (bounded) until the
-  // worst overlap left is under a millimetre
+  // worst overlap left is under a tenth of a millimetre
   for (let pass = 0; pass < 8; pass++) {
     let worst = 0;
     for (let i = 0; i < stones.length; i++) {
@@ -164,7 +167,7 @@ export function stepWorld(stones, dt, ice, sweep) {
         if (!a.live) break;
       }
     }
-    if (worst < 1e-3) break;
+    if (worst < 1e-4) break;
   }
   // separation can push a stone over a board even when it was not moving
   applyBounds(stones);

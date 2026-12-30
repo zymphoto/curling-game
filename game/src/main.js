@@ -10,6 +10,7 @@ let match = null;
 let renderer = null;
 let mode = 'ai';
 let difficulty = 'provincial';
+let lastMode = 'ai'; // the mode last started, so Space on the title repeats the player's choice
 let guide = true;
 let muted = false;
 let paused = false;
@@ -116,11 +117,19 @@ const sfx = {
   }
 };
 const OVERLAY_IDS = { title: 'title-screen', end: 'end-card', final: 'final-card', pause: 'pause-screen' };
+const HUD_IDS = ['rink', 'scoreboard', 'gauge', 'banner', 'hint', 'touch-controls'];
 function showOverlay(name) {
   Object.values(OVERLAY_IDS).forEach(id => {
     const el = $(id);
     if (el) el.hidden = true;
   });
+  // while a dialog is open the game behind it is inert, so focus and clicks stay inside the dialog
+  HUD_IDS.forEach(id => {
+    const el = $(id);
+    if (el) el.inert = name !== 'none';
+  });
+  // the title hides the in-match HUD instead of showing the last match's score behind the menu
+  if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('title-open', name === 'title');
   if (name !== 'none' && OVERLAY_IDS[name]) {
     const el = $(OVERLAY_IDS[name]);
     if (el) {
@@ -136,7 +145,7 @@ function showOverlay(name) {
 }
 
 let hudCache = {};
-const KEY_LEGEND = 'Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune · Q/E curl · G guide · F (hold) fast-forward · M mute/unmute · Esc pause';
+const KEY_LEGEND = 'Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune (Shift finer) · Q/E curl · G guide · F (hold) fast-forward · M mute/unmute · Esc pause';
 const TOUCH_LEGEND = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl and pause';
 function applyMute() {
   if (sfx.master) sfx.master.gain.value = muted ? 0 : 1;
@@ -197,7 +206,12 @@ function updateHud() {
   if (hudCache.iceTxt !== iceTxt) { $('#ice-chip').textContent = iceTxt; hudCache.iceTxt = iceTxt; }
   if (hudCache.muted !== muted) { const chip = $('#mute-chip'); if (chip) chip.hidden = !muted; hudCache.muted = muted; }
   const stamPct = (match.stamina * 100).toFixed(1) + '%';
-  if (hudCache.stamPct !== stamPct) { $('#stamina-fill').style.width = stamPct; hudCache.stamPct = stamPct; }
+  if (hudCache.stamPct !== stamPct) {
+    $('#stamina-fill').style.width = stamPct;
+    const meter = $('#stamina-meter');
+    if (meter) meter.setAttribute('aria-valuenow', String(Math.round(match.stamina * 100)));
+    hudCache.stamPct = stamPct;
+  }
   const stoneNo = Math.min(RULES.stonesPerTeam, Math.floor(match.throwIndex / 2) + 1);
   const stoneTxt = match.phase === 'aim' || match.phase === 'slide' ? `Stone ${stoneNo}/${RULES.stonesPerTeam}` : endLabel(match.endNumber);
   if (hudCache.stoneTxt !== stoneTxt) { const chip = $('#stone-chip'); if (chip) chip.textContent = stoneTxt; hudCache.stoneTxt = stoneTxt; }
@@ -301,13 +315,19 @@ function updateFinalCard() {
   ends.appendChild(table);
 }
 function queryParams() { return new URLSearchParams(location.search); }
-function seedFromQuery() {
+let querySeedUsed = false;
+// ?seed= picks the seed of the first match the player starts (the title backdrop reuses it without spending it);
+// matches started after that get a fresh seed, so "Play again" never replays the same game.
+function seedFromQuery(consume = true) {
   const raw = queryParams().get('seed');
-  if (raw !== null && raw.trim() !== '') {
+  if (raw !== null && raw.trim() !== '' && !(consume && querySeedUsed)) {
     const n = Number(raw);
-    if (Number.isFinite(n)) return n;
+    if (Number.isFinite(n)) {
+      if (consume) querySeedUsed = true;
+      return n;
+    }
   }
-  return Date.now() % 2147483647;
+  return (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
 }
 function clearTransient() {
   demoHold = false;
@@ -327,10 +347,11 @@ function clearTransient() {
   lastImpactPlayed = 0;
   sfx.sweep(false);
 }
-function startMatch(m, diff) {
+function startMatch(m, diff, opts) {
   mode = m;
   difficulty = diff;
-  match = new Match({ seed: seedFromQuery(), difficulty: diff, mode: m });
+  lastMode = m;
+  match = new Match({ seed: seedFromQuery(!(opts && opts.boot)), difficulty: diff, mode: m });
   match.start();
   paused = false;
   clearTransient();
@@ -338,6 +359,11 @@ function startMatch(m, diff) {
   fillBands();
   hudCache = {};
   updateHud();
+}
+function showTitle() {
+  // back to the title on a clean sheet: no old score, stones or banner showing behind the menu
+  startMatch('ai', difficulty, { boot: true });
+  showOverlay('title');
 }
 function isPlaying() { return !!match && !paused && overlay === 'none'; }
 function humanTurn() {
@@ -382,17 +408,22 @@ function bindInput() {
   };
   const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ } };
   // Mouse: move to aim, press to deliver and keep holding to sweep. Touch and pen: drag to aim, lift to deliver, hold to sweep.
+  const lastMouse = { x: null, y: null }; // where the mouse was last aimed, so a still click keeps the keyboard line
   canvas.addEventListener('pointermove', (e) => {
     if (!humanTurn()) return;
+    if (e.pointerType === 'mouse') { lastMouse.x = e.clientX; lastMouse.y = e.clientY; }
     if (e.pointerType === 'mouse' || (touchAiming && e.pointerId === touchPointerId)) aimFrom(e);
   });
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' ? e.button !== 0 : !e.isPrimary) return;
+    // a second finger is allowed while a stone slides, so Fast and the broom can be held together
+    if (e.pointerType === 'mouse' ? e.button !== 0 : (!e.isPrimary && !(isPlaying() && match.phase === 'slide' && sweepPointerId === null))) return;
     sfx.resume();
     if (demoHold) { demoHold = false; return; }
     if (humanTurn()) {
       if (e.pointerType === 'mouse') {
-        aimFrom(e); // deliver from the click position, not from an older pointermove
+        // a click with the mouse at rest keeps the line the arrow keys set; a moved mouse already aimed on pointermove
+        if (lastMouse.x !== e.clientX || lastMouse.y !== e.clientY) aimFrom(e);
+        lastMouse.x = e.clientX; lastMouse.y = e.clientY;
         deliver();
         mouseSweep = true; // keeping the button down keeps the broom going
         sweepPointerId = e.pointerId;
@@ -424,14 +455,23 @@ function bindInput() {
   });
   window.addEventListener('pointerup', (e) => {
     if (e.pointerId === touchPointerId) {
-      // the finger lifted outside the canvas (no pointer capture): still deliver from where it lifted
-      if (touchAiming && humanTurn()) { aimFrom(e); deliver(); }
+      // Only reached if the canvas could not capture the pointer: a lift outside the canvas aborts the aim
+      // instead of delivering a line the player never saw; a lift inside delivers from the lift point.
+      const rect = canvas.getBoundingClientRect();
+      const inside = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
+      if (touchAiming && humanTurn() && inside) { aimFrom(e); deliver(); }
       touchAiming = false;
       touchPointerId = null;
     }
     if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
   });
-  window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false); });
+  // losing focus or hiding the tab puts a live match on the pause menu, so no shot is delivered unseen
+  const leaveTable = () => {
+    sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
+    if (isPlaying()) { paused = true; showOverlay('pause'); }
+  };
+  window.addEventListener('blur', leaveTable);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leaveTable(); });
   // keyboard
   window.addEventListener('keydown', (e) => {
     // arrow keys may auto-repeat for fine tuning; every other key acts once per press
@@ -452,16 +492,17 @@ function bindInput() {
         } else if (overlay === 'title') {
           // the focused title button already takes Space natively; this covers the case where focus has moved away
           e.preventDefault();
-          $('#start-ai').click();
+          $('#' + (lastMode === 'two' ? 'start-two' : 'start-ai')).click();
         } else {
           if (isPlaying() && (match.phase === 'slide' || humanTurn())) sweepHeld = true; // held from the aim, the broom is already down at release
           e.preventDefault();
         }
         break;
-      case 'ArrowLeft': if (humanTurn()) match.shot.x = clamp(match.shot.x - 0.08, -1.6, 1.6); break;
-      case 'ArrowRight': if (humanTurn()) match.shot.x = clamp(match.shot.x + 0.08, -1.6, 1.6); break;
-      case 'ArrowUp': if (humanTurn()) match.shot.weight = clamp(match.shot.weight + 0.02, 0.05, 1); break;
-      case 'ArrowDown': if (humanTurn()) match.shot.weight = clamp(match.shot.weight - 0.02, 0.05, 1); break;
+      // Shift makes every arrow step five times finer: 1 cm of line and half a percent of weight
+      case 'ArrowLeft': if (humanTurn()) match.shot.x = clamp(match.shot.x - (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6); break;
+      case 'ArrowRight': if (humanTurn()) match.shot.x = clamp(match.shot.x + (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6); break;
+      case 'ArrowUp': if (humanTurn()) match.shot.weight = clamp(match.shot.weight + (e.shiftKey ? 0.005 : 0.02), 0.05, 1); break;
+      case 'ArrowDown': if (humanTurn()) match.shot.weight = clamp(match.shot.weight - (e.shiftKey ? 0.005 : 0.02), 0.05, 1); break;
       case 'KeyQ': if (humanTurn()) match.shot.spin = -1; break;
       case 'KeyE': if (humanTurn()) match.shot.spin = 1; break;
       case 'KeyG': if (isPlaying()) { guide = !guide; preview = null; previewKey = ''; } break;
@@ -511,20 +552,20 @@ function bindInput() {
     updateHud();
     if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   });
-  $('#final-again').addEventListener('click', () => { clearTransient(); showOverlay('title'); });
+  $('#final-again').addEventListener('click', () => { showTitle(); });
   $('#pause-resume').addEventListener('click', () => { sfx.resume(); paused = false; aiDelay = 0; showOverlay('none'); });
   $('#pause-mute').addEventListener('click', () => { muted = !muted; sfx.resume(); applyMute(); });
-  $('#pause-menu').addEventListener('click', () => { paused = false; clearTransient(); showOverlay('title'); });
+  $('#pause-menu').addEventListener('click', () => { showTitle(); });
   // on-screen touch buttons: curl direction and pause
   $('#touch-curl').addEventListener('click', (e) => {
-    if (e.detail > 0) e.currentTarget.blur(); // a pointer press must not leave keyboard focus on the button
+    e.currentTarget.blur(); // neither a pointer press nor the keyboard leaves focus here, where Space would re-trigger it
     if (!humanTurn()) return;
     match.shot.spin = -match.shot.spin;
     previewKey = '';
     updateHud();
   });
   $('#touch-pause').addEventListener('click', (e) => {
-    if (e.detail > 0) e.currentTarget.blur();
+    e.currentTarget.blur(); // same: Space after a keyboard press must sweep, not press Pause again
     if (overlay !== 'none') return;
     paused = true;
     sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null;
@@ -535,10 +576,21 @@ function bindInput() {
   const fastBtn = $('#touch-fast');
   if (fastBtn) {
     const stopFast = () => { fast = false; };
-    fastBtn.addEventListener('pointerdown', (e) => { if (isPlaying() && match.phase === 'slide') fast = true; e.preventDefault(); });
+    const startFast = () => { if (isPlaying() && match.phase === 'slide') fast = true; };
+    fastBtn.addEventListener('pointerdown', (e) => { startFast(); e.preventDefault(); });
     fastBtn.addEventListener('pointerup', stopFast);
     fastBtn.addEventListener('pointercancel', stopFast);
     fastBtn.addEventListener('pointerleave', stopFast);
+    // keyboard users get the same hold-to-fast behaviour from Space or Enter on the button
+    fastBtn.addEventListener('keydown', (e) => {
+      if (e.code !== 'Space' && e.code !== 'Enter' && e.code !== 'NumpadEnter') return;
+      e.preventDefault();
+      if (!e.repeat) startFast();
+    });
+    fastBtn.addEventListener('keyup', (e) => {
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') stopFast();
+    });
+    fastBtn.addEventListener('blur', stopFast);
   }
 }
 function update(dt) {
@@ -570,7 +622,7 @@ function update(dt) {
         accum = 0;
         trailClock = 0;
         trail = [{ x: match.shot.x, y: SHEET.releaseY }];
-        if (sfx.unlocked) sfx.resume();
+        sfx.resume();
         sfx.release();
       }
     } else {
@@ -688,6 +740,8 @@ function applyDemo(name) {
         if (stone.y > 25.9) break;
       }
       // the loop also ends early if the stone comes to rest; the pinned ice and seed make this pose reproducible
+      // the loop stops on a still frame, but the glow belongs to a stone in motion: hold the pose as moving
+      if (stone) stone.moving = true;
       match.sweeping = sweeping && match.stamina > 0;
       if (stone) stone.sweeping = match.sweeping;
       match.message = 'End 2 · Frostwick sweeping a draw';
@@ -727,7 +781,7 @@ function boot() {
     if (coarseQuery.addEventListener) coarseQuery.addEventListener('change', onPointerChange);
     else if (coarseQuery.addListener) coarseQuery.addListener(onPointerChange);
   }
-  startMatch('ai', difficulty);
+  startMatch('ai', difficulty, { boot: true });
   // a demo query poses one scene on load only; starting a match from the title is always a fresh match
   const demo = queryParams().get('demo');
   if (demo) applyDemo(demo); else showOverlay('title');

@@ -37,7 +37,6 @@ export class Match {
     this.lastEnd = null;
     this.winner = null;
     this.sweeping = false;
-    this.lastImpact = 0;
     this.stepImpact = 0;
     this.nextId = 1;
     this.deliveredId = null;
@@ -53,7 +52,6 @@ export class Match {
     this.sweeping = false;
     this.winner = null;
     this.lastEnd = null;
-    this.lastImpact = 0;
     this.stepImpact = 0;
     this.nextId = 1;
     this.deliveredId = null;
@@ -68,7 +66,6 @@ export class Match {
     this.throwIndex = 0;
     this.stamina = 1;
     this.sweeping = false;
-    this.lastImpact = 0;
     this.stepImpact = 0;
     this.deliveredId = null;
     this.phase = 'aim';
@@ -94,7 +91,6 @@ export class Match {
     this.phase = 'slide';
     this.message = `${endLabel(this.endNumber)} · ${TEAMS[this.currentTeam].name} delivering`;
     this.sweeping = false;
-    this.lastImpact = 0;
     this.stepImpact = 0;
   }
 
@@ -125,7 +121,6 @@ export class Match {
     if (activeStone && this.sweeping) activeStone.sweeping = true;
     const impact = stepWorld(this.stones, dt, this.ice, this.sweeping ? 1 : 0);
     this.stepImpact = impact;
-    if (impact > 0) this.lastImpact = Math.max(this.lastImpact, impact);
     const moving = this.stones.some(s => s.moving);
     if (!moving) {
       removeDead(this.stones);
@@ -138,7 +133,6 @@ export class Match {
         this.phase = 'aim';
         this.stamina = 1;
         this.sweeping = false;
-        this.lastImpact = 0;
         this.stepImpact = 0;
         this.deliveredId = null;
         this.shot = { x: 0, weight: 0.46, spin: 1 };
@@ -323,7 +317,7 @@ export class Match {
     for (const dx of [-0.2, -0.1, 0, 0.1, 0.2]) {
       for (const dw of [-0.03, 0, 0.03]) {
         out.push({
-          x: Math.max(-1.5, Math.min(1.5, best.x + dx)),
+          x: Math.max(-1.6, Math.min(1.6, best.x + dx)),
           weight: Math.max(0.28, Math.min(0.88, best.weight + dw)),
           spin: best.spin,
         });

@@ -202,7 +202,7 @@ export class Renderer {
     ctx.beginPath();
     for (let i = 0; i < 260; i++) {
       const px = x0 + ((i * 0.6180339) % 1) * (x1 - x0);
-      const py = yb + ((i * 0.381966) % 1) * (yt - yb);
+      const py = yb + ((i * 0.4142135624) % 1) * (yt - yb); // sqrt(2)-1: incommensurate with the x step, so no diagonal rows
       const sp = this.toScreen(px, py);
       ctx.moveTo(sp.x + 1.2, sp.y);
       ctx.arc(sp.x, sp.y, 1.2, 0, Math.PI * 2);
@@ -341,6 +341,26 @@ export class Renderer {
       ctx.lineTo(last.x - k, last.y + k);
     }
     ctx.stroke();
+    // a shot that ends below the bottom edge leaves only the chevron in view, so name the outcome there
+    if (last.y > this.h - 8) {
+      const text = stays ? 'Just past the hog' : 'Short of hog';
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const pillW = ctx.measureText(text).width + 20;
+      const pillH = 20;
+      const px = clamp(last.x - pillW / 2, 6, Math.max(6, this.w - pillW - 6));
+      const py = this.h - 6 - this.touchReserve() - 72;
+      ctx.fillStyle = 'rgba(4,18,27,0.78)';
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
+      else ctx.rect(px, py, pillW, pillH);
+      ctx.fill();
+      ctx.fillStyle = team.light;
+      ctx.fillText(text, px + 10, py + pillH / 2 + 0.5);
+    }
     // the release point is below the house view: mark the line where the shot enters the sheet
     this.drawReleaseMark(match);
     ctx.restore();
@@ -389,10 +409,10 @@ export class Renderer {
     // clear of the scoreboard and the banner, whose height depends on the layout; the banner is only measured
     // when its text or the canvas width changes, so no layout is forced on every frame
     const banner = typeof document !== 'undefined' ? document.getElementById('banner') : null;
-    const key = this.w + '|' + (banner ? banner.textContent : '');
+    const key = this.w + '|' + this.h + '|' + (banner ? (banner.hidden ? '~' : '') + banner.textContent : '');
     if (this.bannerKey !== key) {
       this.bannerKey = key;
-      const br = banner && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
+      const br = banner && !banner.hidden && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
       this.bannerBottom = br && br.height ? br.bottom + 10 : 0;
     }
     const py = Math.max(narrow ? 104 : 96, this.bannerBottom || 0);
