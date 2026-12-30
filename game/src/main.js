@@ -1,11 +1,10 @@
-import { SHEET, PHYS, RULES, TEAMS, DIFFICULTY, speedFromWeight, weightBandOf } from './config.js';
+import { SHEET, PHYS, RULES, TEAMS, speedFromWeight, weightBandOf } from './config.js';
 import { traceShot, createStone } from './physics.js';
-import { Match } from './game.js';
+import { Match, endLabel } from './game.js';
 import { Renderer } from './render.js';
 
 const $ = (id) => document.getElementById(id.startsWith('#') ? id.slice(1) : id);
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
-const endLabel = (n) => (n > RULES.ends ? `Extra end ${n - RULES.ends}` : `End ${n}`);
 
 let match = null;
 let renderer = null;
@@ -32,7 +31,7 @@ let touchPointerId = null;
 let sweepPointerId = null;
 let aiPlan = null;
 let previewTime = 0;
-const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+let coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 const sfx = {
   ctx: null,
@@ -91,8 +90,8 @@ const sfx = {
     }
     if (this.sweepNode) return; // already sweeping
     if (!this.noise) {
-      // four seconds of white noise (longer than a full broom), made once and reused for every sweep
-      this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate * 4, this.ctx.sampleRate);
+      // ten seconds of white noise (longer than any single sweep), made once and reused for every sweep
+      this.noise = this.ctx.createBuffer(1, this.ctx.sampleRate * 10, this.ctx.sampleRate);
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
@@ -134,6 +133,17 @@ function showOverlay(name) {
 }
 
 let hudCache = {};
+const KEY_LEGEND = 'Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune · Q/E curl · G guide · F fast-forward · M mute/unmute · Esc pause';
+const TOUCH_LEGEND = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl and pause';
+function applyPointerHints() {
+  const keys = document.querySelector('.keys');
+  if (keys) keys.textContent = coarsePointer ? TOUCH_LEGEND : KEY_LEGEND;
+  const foot = document.querySelector('.gauge-foot');
+  if (foot) foot.textContent = coarsePointer ? 'Hold the ice to sweep' : 'Hold Space to sweep';
+  const pad = $('#touch-controls');
+  if (pad) pad.hidden = !coarsePointer || overlay !== 'none' || demoHold;
+  hudCache.hint = undefined; // the hint text depends on the pointer type
+}
 function updateHud() {
   if (!match) return;
   const redTotal = match.total('red');
@@ -194,7 +204,14 @@ function updateHud() {
     case 'complete': hint = coarsePointer ? 'Tap Back to the title' : 'Press Enter or Space to return to the title'; break;
     default: hint = '';
   }
+  if (demoHold) hint = ''; // a held demo scene is a still, not an invitation to play on
   if (hudCache.hint !== hint) { $('#hint').textContent = hint; hudCache.hint = hint; }
+  const hideTouch = !coarsePointer || overlay !== 'none' || demoHold;
+  if (hudCache.hideTouch !== hideTouch) {
+    const pad = $('#touch-controls');
+    if (pad) pad.hidden = hideTouch;
+    hudCache.hideTouch = hideTouch;
+  }
 }
 
 function fillBands() {
@@ -311,7 +328,8 @@ function computePreview() {
   const key = [match.shot.x.toFixed(3), match.shot.weight.toFixed(3), match.shot.spin, match.ice.toFixed(3), match.throwIndex, stonesKey].join('|');
   if (key === previewKey) return;
   const now = performance.now();
-  if (preview && now - previewTime < 70) return; // at most about fourteen traces a second
+  // a guide for an older line is dropped at once rather than left on screen; a fresh one arrives within a frame or two
+  if (preview && now - previewTime < 70) { preview = null; return; }
   previewKey = key;
   previewTime = now;
   preview = traceShot(match.stones, { x: match.shot.x, spin: match.shot.spin, speed: speedFromWeight(match.shot.weight), sweep: 0 }, match.ice);
@@ -320,6 +338,8 @@ function deliver() {
   if (humanTurn()) {
     sfx.resume();
     match.deliver();
+    accum = 0;
+    trailClock = 0;
     preview = null;
     trail = [{ x: match.shot.x, y: SHEET.releaseY }];
     sfx.release();
@@ -354,6 +374,7 @@ function bindInput() {
         deliver();
         mouseSweep = true; // keeping the button down keeps the broom going
         sweepPointerId = e.pointerId;
+        capture(e);
       } else {
         touchAiming = true;
         touchPointerId = e.pointerId;
@@ -363,7 +384,7 @@ function bindInput() {
     } else if (isPlaying() && match.phase === 'slide') {
       mouseSweep = true;
       sweepPointerId = e.pointerId;
-      if (e.pointerType !== 'mouse') capture(e);
+      capture(e); // keep the broom with this pointer even if it slides off the canvas
     }
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -395,6 +416,10 @@ function bindInput() {
         if (overlay === 'end' || overlay === 'final') {
           advanceOverlay();
           e.preventDefault();
+        } else if (overlay === 'pause') {
+          paused = false;
+          showOverlay('none');
+          e.preventDefault();
         } else {
           if (isPlaying() && match.phase === 'slide') sweepHeld = true;
           e.preventDefault();
@@ -419,6 +444,7 @@ function bindInput() {
         break;
       case 'Enter':
       case 'NumpadEnter':
+        if (onControl) break; // a focused button handles its own Enter activation
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); }
         else if (humanTurn()) deliver();
         break;
@@ -488,6 +514,8 @@ function update(dt) {
         aiDelay = 0;
         match.shot = shot;
         match.deliver({ noVariance: true });
+        accum = 0;
+        trailClock = 0;
         trail = [{ x: match.shot.x, y: SHEET.releaseY }];
         if (sfx.unlocked) sfx.resume();
         sfx.release();
@@ -497,8 +525,8 @@ function update(dt) {
       computePreview();
     }
   } else if (match.phase === 'slide') {
-    const steps = (fast ? 4 : 1) * dt;
-    accum = Math.min(accum + steps, PHYS.dt * (fast ? 32 : 8));
+    const stepTime = dt * (fast ? 4 : 1);
+    accum = Math.min(accum + stepTime, PHYS.dt * (fast ? 32 : 8));
     const canSweep = mode === 'two' || match.currentTeam === 'red';
     const holdingSweep = (sweepHeld || mouseSweep) && canSweep;
     let sweptThisFrame = false;
@@ -531,7 +559,13 @@ function update(dt) {
       }
     }
     sfx.sweep(sweptThisFrame);
-    if (match.phase !== 'slide') { sfx.sweep(false); fast = false; sweepHeld = false; mouseSweep = false; sweepPointerId = null; }
+    if (match.phase !== 'slide') {
+      // the slide is over: drop the leftover simulation time and the old brush trail
+      accum = 0;
+      trail = [];
+      sfx.sweep(false);
+      fast = false; sweepHeld = false; mouseSweep = false; sweepPointerId = null;
+    }
     if (match.phase === 'endOver') { updateEndCard(); showOverlay('end'); }
     if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   }
@@ -599,6 +633,7 @@ function applyDemo(name) {
         if (stone.y > 25.9) break;
       }
       match.sweeping = sweeping && match.stamina > 0;
+      if (stone) stone.sweeping = match.sweeping;
       match.message = 'End 2 · Frostwick sweeping a draw';
       demoHold = true; // hold the posed frame so the sweeping glow stays up for the capture
       break;
@@ -628,14 +663,13 @@ function boot() {
   window.addEventListener('resize', () => renderer.resize());
   fillBands();
   bindInput();
-  // touch devices get a touch legend instead of the keyboard one
-  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) {
-    const keys = document.querySelector('.keys');
-    if (keys) keys.textContent = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl and pause';
-    const foot = document.querySelector('.gauge-foot');
-    if (foot) foot.textContent = 'Hold the ice to sweep';
-    const pad = $('#touch-controls');
-    if (pad) pad.hidden = false;
+  // touch devices get a touch legend instead of the keyboard one, and follow a pointer change mid-session
+  applyPointerHints();
+  if (typeof window.matchMedia === 'function') {
+    const coarseQuery = window.matchMedia('(pointer: coarse)');
+    const onPointerChange = (e) => { coarsePointer = e.matches; applyPointerHints(); };
+    if (coarseQuery.addEventListener) coarseQuery.addEventListener('change', onPointerChange);
+    else if (coarseQuery.addListener) coarseQuery.addListener(onPointerChange);
   }
   startMatch('ai', difficulty);
   // a demo query poses one scene on load only; starting a match from the title is always a fresh match

@@ -73,7 +73,7 @@ html, body {
   font-size: 1.2rem;
 }
 
-.team {
+#scoreboard .team {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
@@ -111,7 +111,7 @@ html, body {
 /* Banner */
 .banner {
   position: absolute;
-  top: 3.2rem;
+  top: 3.6rem;
   left: 50%;
   transform: translateX(-50%);
   max-width: 92vw;
@@ -298,8 +298,11 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
 
 /* Narrow screens: kept last so these sizes win over the base type rules */
 @media (max-width: 720px) {
-  #scoreboard { top: 0.4rem; gap: 0.35rem; padding: 0.25rem 0.5rem; font-size: 0.78rem; max-width: 96vw; }
-  .ends { gap: 0.15rem; }
+  /* teams on the first row, the running ends on a second row of their own that scrolls if it must */
+  #scoreboard { top: 0.4rem; flex-wrap: wrap; justify-content: center; column-gap: 0.6rem; row-gap: 0.15rem; padding: 0.25rem 0.5rem; font-size: 0.78rem; max-width: 96vw; }
+  #scoreboard .team { gap: 0.3rem; }
+  .ends { order: 3; flex-basis: 100%; justify-content: center; gap: 0.15rem; overflow-x: auto; scrollbar-width: none; }
+  .ends::-webkit-scrollbar { display: none; }
   .ends li { padding: 0.03rem 0.22rem; font-size: 0.6rem; gap: 0.15rem; }
   #gauge { width: 76px; right: 0.25rem; padding: 0.35rem; gap: 0.25rem; }
   .gauge-head { font-size: 0.68rem; flex-direction: column; align-items: center; gap: 0.1rem; }
@@ -309,7 +312,7 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
   .chip { font-size: 0.62rem; }
   .gauge-foot { display: none; }
   #hint { width: 92vw; text-align: center; font-size: 0.78rem; }
-  .banner { top: 3.3rem; font-size: 0.75rem; }
+  .banner { top: 4.5rem; font-size: 0.75rem; }
   .overlay { padding: 1.1rem; }
   .overlay h1 { font-size: 2rem; }
   .overlay h2 { font-size: 1.5rem; }

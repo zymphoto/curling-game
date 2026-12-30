@@ -24,7 +24,7 @@ function retire(s) {
 
 function isInPlay(s) {
   const r = SHEET.stoneRadius;
-  return Math.abs(s.x) + r < SHEET.halfWidth && s.y - r <= SHEET.farBack;
+  return Math.abs(s.x) + r <= SHEET.halfWidth && s.y - r <= SHEET.farBack;
 }
 
 function applyBounds(stones) {
@@ -72,7 +72,7 @@ export function stepWorld(stones, dt, ice, sweep) {
     s.y += s.vy * dt;
     s.rot += s.spin * spd * dt * 6;
     if (!s.crossedHog && s.y - SHEET.stoneRadius > SHEET.farHog) s.crossedHog = true;
-    // edge of the sheet: touching a side board or crossing the back line takes the stone out
+    // edge of the sheet: a stone completely past a side board or the back line is out
     if (!isInPlay(s)) retire(s);
   }
   // collisions between stones
@@ -143,7 +143,7 @@ export function removeDead(stones) {
     if (!s.live) continue;
     if (s.moving) continue;
     const r = SHEET.stoneRadius;
-    const outSide = Math.abs(s.x) + r >= SHEET.halfWidth;
+    const outSide = Math.abs(s.x) + r > SHEET.halfWidth;
     // A delivered stone must completely cross the hog line; its trailing edge is y - r.
     // A stone that already crossed and was later knocked back behind the hog stays in play.
     const shortOfHog = !s.crossedHog && s.y - r <= SHEET.farHog;

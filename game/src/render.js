@@ -34,13 +34,24 @@ export class Renderer {
     return { x: sx, y: sy };
   }
 
+  // Width the gauge takes up on the right, measured from the page so the sheet never runs under it.
+  gaugeReserve() {
+    const el = typeof document !== 'undefined' ? document.getElementById('gauge') : null;
+    if (!el || !el.getBoundingClientRect) return 92;
+    const rect = el.getBoundingClientRect();
+    const canvasLeft = this.canvas.getBoundingClientRect ? this.canvas.getBoundingClientRect().left : 0;
+    return Math.max(60, this.w - (rect.left - canvasLeft) + 8);
+  }
+
   updateCamera(match, dt) {
     // The gauge sits on the right, so the sheet only gets the width the gauge leaves free.
+    // The sheet is centred on the canvas, so it needs that clearance on both sides.
     const narrow = this.w < 720;
-    const gauge = narrow ? 0 : this.w <= 900 ? 200 : 244;
-    const clearW = narrow ? this.w * 0.52 : Math.max(this.w * 0.35, this.w - 2 * gauge);
-    const houseScale = Math.min(this.h * 0.8 / 8.2, clearW / (SHEET.halfWidth * 2));
-    const slideScale = Math.min(this.h * 0.8 / 10.5, clearW * 0.92 / (SHEET.halfWidth * 2));
+    const gauge = narrow ? this.gaugeReserve() : this.w <= 900 ? 200 : 244;
+    const clearW = Math.max(narrow ? 100 : this.w * 0.35, this.w - 2 * gauge);
+    const sheetHalf = SHEET.halfWidth + 0.35; // the sheet plus its boards
+    const houseScale = Math.min(this.h * 0.8 / 8.2, clearW / (sheetHalf * 2));
+    const slideScale = Math.min(this.h * 0.8 / 10.5, clearW * 0.92 / (sheetHalf * 2));
     let ty;
     let ts;
     if (match.phase === 'slide') {
@@ -92,13 +103,19 @@ export class Renderer {
     ctx.fillRect(0, 0, this.w, this.h);
     // stars
     if (!this.stars) {
+      // a fixed sequence, so the sky (and the demo captures) look the same on every load
       this.stars = [];
+      let seed = 0x5eed1e;
+      const next = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
       for (let i = 0; i < 120; i++) {
         this.stars.push({
-          x: Math.random(),
-          y: Math.random() * 0.55,
-          r: 0.5 + Math.random() * 1.4,
-          a: 0.3 + Math.random() * 0.6,
+          x: next(),
+          y: next() * 0.55,
+          r: 0.5 + next() * 1.4,
+          a: 0.3 + next() * 0.6,
         });
       }
     }
@@ -254,17 +271,22 @@ export class Renderer {
     const team = TEAMS[match.currentTeam] || TEAMS.red;
     const ctx = this.ctx;
     ctx.save();
-    ctx.setLineDash([6, 8]);
-    ctx.strokeStyle = team.color;
-    ctx.globalAlpha = 0.75;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
+    ctx.setLineDash([7, 8]);
     const first = this.toScreen(preview.path[0].x, preview.path[0].y);
+    ctx.beginPath();
     ctx.moveTo(first.x, first.y);
     for (let i = 1; i < preview.path.length; i++) {
       const pt = this.toScreen(preview.path[i].x, preview.path[i].y);
       ctx.lineTo(pt.x, pt.y);
     }
+    // a soft dark edge under the coloured dashes keeps the line readable on the bright ice
+    ctx.strokeStyle = 'rgba(4,18,27,0.45)';
+    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 5;
+    ctx.stroke();
+    ctx.strokeStyle = team.color;
+    ctx.globalAlpha = 0.9;
+    ctx.lineWidth = 3;
     ctx.stroke();
     ctx.setLineDash([]);
     // where the shot ends: a ring when the stone stays in play, a cross when it leaves the sheet
@@ -307,22 +329,30 @@ export class Renderer {
     const team = TEAMS[match.currentTeam] || TEAMS.red;
     const ctx = this.ctx;
     const last = this.toScreen(preview.path[preview.path.length - 1].x, preview.path[preview.path.length - 1].y);
+    const r = SHEET.stoneRadius * this.cam.scale;
     ctx.save();
     ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
-    ctx.textAlign = 'center';
+    ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     const text = 'No sweep';
     const tw = ctx.measureText(text).width;
-    const above = last.y - SHEET.stoneRadius * this.cam.scale - 12;
-    const ty = above < 14 ? last.y + SHEET.stoneRadius * this.cam.scale + 16 : above;
+    const pillW = tw + 12;
+    const pillH = 18;
+    // sit beside the resting stone, not on top of it; flip side or centre when the edge is near
+    const rightEdge = (this.w < 720 ? this.w - this.gaugeReserve() : this.w) - 8;
+    let px = last.x + r + 10;
+    if (px + pillW > rightEdge) px = last.x - r - 10 - pillW;
+    if (px < 8) px = clamp(last.x - pillW / 2, 8, Math.max(8, rightEdge - pillW));
+    // stay clear of the scoreboard and banner at the top and the hint or touch bar at the bottom
+    const py = clamp(last.y - pillH / 2, 84, Math.max(84, this.h - 84));
     // a dark pill keeps the label readable over the rings and the stones
     ctx.fillStyle = 'rgba(4,18,27,0.82)';
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(last.x - tw / 2 - 6, ty - 9, tw + 12, 18, 9);
-    else ctx.rect(last.x - tw / 2 - 6, ty - 9, tw + 12, 18);
+    if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 9);
+    else ctx.rect(px, py, pillW, pillH);
     ctx.fill();
     ctx.fillStyle = team.light;
-    ctx.fillText(text, last.x, ty + 0.5);
+    ctx.fillText(text, px + 6, py + pillH / 2 + 0.5);
     ctx.restore();
   }
 
@@ -378,13 +408,13 @@ export class Renderer {
     }
     const p = this.toScreen(stone.x, stone.y);
     const r = SHEET.stoneRadius * this.cam.scale;
-    const seed = Math.floor(this.time * 30);
     const ctx = this.ctx;
     ctx.save();
     for (let i = 0; i < 14; i++) {
-      const a = ((seed * 7 + i * 13) % 360) * Math.PI / 180;
+      // each bristle breathes on its own smooth wave instead of stepping with the frame clock
+      const a = i * (Math.PI * 2 / 14) + this.time * 1.6;
       const r0 = r * 1.2;
-      const r1 = r * (1.6 + ((i * 5 + seed) % 6) * 0.1);
+      const r1 = r * (1.6 + 0.25 * (1 + Math.sin(this.time * 9 + i * 1.7)) / 2);
       const x0 = p.x + Math.cos(a) * r0;
       const y0 = p.y + Math.sin(a) * r0;
       const x1 = p.x + Math.cos(a) * r1;

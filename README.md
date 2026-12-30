@@ -15,10 +15,10 @@ Curling under the northern lights: four ends, eight stones a side, a hammer to d
 The game is the `game/` folder: static files only. It loads ES modules, so serve it over http rather than opening the file directly.
 
 ```
-node serve.ts          # http://localhost:8080
+node serve.ts          # http://localhost:8080  (needs Node 22.18 or newer)
 ```
 
-Any static server works too, for example `python3 -m http.server 8080` inside `game/`. Then open the page in a desktop browser (Chrome, 1280x800 or larger) and pick a difficulty and a mode: one player against the AI (Frostwick is you, Halloway is the AI) or two players on one keyboard and mouse.
+Any static server works too, for example `python3 -m http.server 8080` inside `game/`. Then open the page in a modern browser and pick a difficulty and a mode: one player against the AI (Frostwick is you, Halloway is the AI) or two players on one keyboard and mouse. Desktop Chrome at 1280x800 or larger shows the full layout; phones and tablets get a compact layout with on-screen touch buttons, and the HUD follows a pointer change mid-session.
 
 ## Controls
 
@@ -40,7 +40,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 ## Rules
 
 - Four ends, eight stones per team, alternating delivery, the team without the hammer throws first.
-- A delivered stone has to cross the far hog line completely, or strike a stone already in play; once it is in play it stays in play even if it is knocked back behind the hog line. A stone that stops short without crossing the hog or touching a stone in play is removed when the delivery ends; touching a side board or completely crossing the back line removes a stone immediately.
+- A delivered stone has to cross the far hog line completely, or strike a stone already in play; once it is in play it stays in play even if it is knocked back behind the hog line. A stone that stops short without crossing the hog or touching a stone in play is removed when the delivery ends; a stone that is completely past a side board or the back line leaves play at once.
 - Only stones inside the 12-foot ring (or biting it) score. The team with the stone closest to the button scores one point for every stone it has closer than the opponent's best. If stones from opposing teams are equally close to the button, the end is blank and the hammer stays put.
 - The hammer passes to the team that did not score. A tie after four ends goes to extra ends, up to four; a match still level after the fourth extra end is recorded as a tie.
 - The game uses a simplified rule set: there is no free-guard-zone restriction on the first stones of an end.
@@ -57,8 +57,8 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 ## How it works
 
 - `game/src/config.js` - sheet geometry (2.375 m half width, 21.9456 m far hog line, 28.3464 m tee, 30.1752 m back line), physics constants, the weight-to-release-speed table, teams, difficulty settings.
-- `game/src/physics.js` - the stone simulation at 120 Hz: ice-dependent deceleration, curl acceleration perpendicular to travel, sweep that cuts deceleration and curl while the stone is fast, equal-mass stone collisions with restitution and tangential friction, and the sheet boundary (a stone touching a side board or crossing the back line leaves play at once). `traceShot` runs the same simulation on clones to predict a shot for the guide and for the AI.
-- `game/src/game.js` - the match: ends, hammer, throw order, sweeping stamina, house scoring with blank ends and tied closest stones, extra ends, and the AI, which scores a grid of candidate shots (seven lines, eight weights from guards to big takeouts, both curls), sweeps short draws in, rewards a front guard a little, and then adds an error that depends on the difficulty. The search is spread over several frames so it never stalls the game.
+- `game/src/physics.js` - the stone simulation at 120 Hz: ice-dependent deceleration, curl acceleration perpendicular to travel, sweep that cuts deceleration and curl while the stone is fast, equal-mass stone collisions with restitution and tangential friction, and the sheet boundary (a stone completely past a side board or the back line leaves play at once). `traceShot` runs the same simulation on clones to predict a shot for the guide and for the AI.
+- `game/src/game.js` - the match: ends, hammer, throw order, sweeping stamina, house scoring with blank ends and tied closest stones, extra ends, and the AI, which scores a grid of candidate shots (seven lines, eight weights from guards to big takeouts, both curls) on the same unswept trace the guide shows, rewards a front guard a little, and then adds an error that depends on the difficulty. The search is spread over several frames so it never stalls the game.
 - `game/src/render.js` - the canvas renderer: night sky and aurora, the sheet seen from above with hog line, tee line, back line and the rings, stones with their handles and rotation, the aim guide, the brush trail and the sweeping glow. The camera follows the delivered stone and settles on the house when it stops.
 - `game/src/main.js` - DOM wiring, input, the requestAnimationFrame loop, WebAudio sound (release, collisions, sweeping noise, chimes) and the HUD.
 - `game/index.html`, `game/styles.css` - the page and the theme.
@@ -69,7 +69,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 ```
 
-`main.ts` (Node 22, standard library only) clears `out/game` and `out/screenshots`, copies both folders beside it and writes `out/dossier.json` with `buildDossier` from the vendored `vendor/makefun-game.ts`. `node serve.ts` is the dev server used to play locally.
+`main.ts` (Node 22.18 or newer, standard library only; it relies on Node's built-in TypeScript type stripping) clears `out/game` and `out/screenshots`, copies both folders beside it and writes `out/dossier.json` with `buildDossier` from the vendored `vendor/makefun-game.ts`. `node serve.ts` is the dev server used to play locally.
 
 ## License
 

@@ -12,7 +12,7 @@ export function makeRng(seed) {
 }
 
 function other(team) { return team === 'red' ? 'gold' : 'red'; }
-function endLabel(n) { return n > RULES.ends ? `Extra end ${n - RULES.ends}` : `End ${n}`; }
+export function endLabel(n) { return n > RULES.ends ? `Extra end ${n - RULES.ends}` : `End ${n}`; }
 
 export class Match {
   constructor({ seed, difficulty = 'provincial', mode = 'ai' } = {}) {
@@ -250,16 +250,10 @@ export class Match {
   }
 
   // Score one candidate shot by tracing it and reading the house it leaves.
+  // The AI cannot sweep, so every candidate is scored on the same unswept trace the aim guide shows.
   static aiScore(match, cand) {
     const shot = { x: cand.x, spin: cand.spin, speed: speedFromWeight(cand.weight), sweep: 0 };
-    let pred = traceShot(match.stones, shot, match.ice, { team: match.currentTeam });
-    // a draw that stops short of the hog line is swept in: trace those candidates again with the broom
-    const tr = pred.final.find(s => s.id === 'trace');
-    if (!tr || tr.y < SHEET.farHog) {
-      const swept = traceShot(match.stones, { ...shot, sweep: 1 }, match.ice, { team: match.currentTeam });
-      const tr2 = swept.final.find(s => s.id === 'trace');
-      if (tr2 && tr2.y >= SHEET.farHog) pred = swept;
-    }
+    const pred = traceShot(match.stones, shot, match.ice, { team: match.currentTeam });
     // evaluate against the same house rules as the match
     const far = SHEET.farTee;
     let score = 0;
@@ -280,9 +274,10 @@ export class Match {
         score -= contrib;
       }
     }
-    // a front guard between the hog line and the house is worth a little
+    // a front guard between the hog line and the house (not a stone already in the rings) is worth a little
     for (const s of finalStones) {
-      if (s.y > SHEET.farHog && s.y < far - 0.2 && Math.abs(s.x) < SHEET.halfWidth) {
+      if (s.y > SHEET.farHog && s.y < far - 0.2 && Math.abs(s.x) < SHEET.halfWidth &&
+        Math.hypot(s.x, s.y - far) > SHEET.ring12 + SHEET.stoneRadius) {
         score += s.team === own ? 0.16 : -0.1;
       }
     }
