@@ -1,520 +1,423 @@
-// main.js — boots Aurora Bonspiel, runs the fixed-step loop and ties the match,
-// the camera, the renderer, the HUD, the audio and the menus together.
-
-import { Match, PHASE } from './game.js';
-import { TEAMS, FAR_TEE, RELEASE_Y, weightBandOf, weightFromSpeed } from './config.js';
+import { SHEET, PHYS, RULES, TEAMS, DIFFICULTY, speedFromWeight, weightFromSpeed, weightBandOf } from './config.js';
+import { traceShot, createStone } from './physics.js';
+import { Match, aiTakeShot } from './game.js';
 import { Renderer } from './render.js';
-import { createCamera, setTarget, updateCamera, VIEWS, addShake, viewForMatch, STAGE } from './camera.js';
-import { createHud } from './hud.js';
-import { createScenes } from './scenes.js';
-import { createAudio } from './audio.js';
-import { attachInput } from './input.js';
-import { createDemo, parseDemo, pointerFor } from './demo.js';
-import { createStone, traceStone } from './physics.js';
 
-const STEP = 1 / 120;
-const AIM_RANGE = (6.5 * Math.PI) / 180; // full-width aim swing
+const $ = (id) => document.getElementById(id.startsWith('#') ? id.slice(1) : id);
+const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 
-/** The attract scene behind the title card: a house mid-end with a swept draw on it. */
-function createIdleScene() {
-  const stones = [
-    ['i1', 'red', 0.3, 0.24],
-    ['i2', 'gold', -0.72, -0.42],
-    ['i3', 'red', 0.78, -0.62],
-    ['i4', 'gold', 0.02, 0.98],
-    ['i5', 'red', -0.78, -1.12],
-    ['i6', 'gold', 1.25, -1.75],
-    ['i7', 'red', 0.5, 2.3],
-    ['i8', 'gold', -0.62, 2.72],
-    ['i9', 'gold', 0.9, 1.9],
-  ].map(([id, team, dx, dy], i) => {
-    const s = createStone({ id, team, x: dx, y: FAR_TEE + dy, spin: i % 2 ? -1 : 1 });
-    s.rotation = i * 0.9;
-    return s;
-  });
-  const points = [];
-  for (let i = 0; i <= 30; i++) {
-    const t = i / 30;
-    points.push({
-      x: -1.05 + 1.35 * t - Math.sin(t * Math.PI) * 0.24,
-      y: FAR_TEE - 4.1 + t * 4.34,
-      s: 0.85,
-    });
-  }
-  const trails = [{ team: 'red', stoneId: 'i1', born: performance.now() / 1000 + 1e5, closed: true, points }];
-  // a come-around draw: it swings out left and curls back to sit behind the tee
-  const angle = (-2.3 * Math.PI) / 180;
-  const speed = 7.02;
-  const probe = createStone({
-    id: 'idle',
-    team: 'red',
-    x: 0,
-    y: RELEASE_Y,
-    vx: Math.sin(angle) * speed,
-    vy: Math.cos(angle) * speed,
-    spin: 1,
-  });
-  const predicted = traceStone(probe, stones, { factor: 1 }, { sweep: 0 });
-  return {
-    phase: 'idle',
-    stones,
-    trails,
-    paths: {},
-    removed: [],
-    events: [],
-    ice: { factor: 1 },
-    shot: { team: 'red', angle, weightF: weightFromSpeed(speed), spin: 1, released: false, predicted },
-  };
-}
+let match = null;
+let renderer = null;
+let mode = 'ai';
+let difficulty = 'provincial';
+let guide = true;
+let muted = false;
+let paused = false;
+let sweepHeld = false;
+let mouseSweep = false;
+let fast = false;
+let preview = null;
+let previewKey = '';
+let trail = [];
+let lastNow = 0;
+let accum = 0;
+let aiDelay = 0;
+let trailClock = 0;
+let overlay = 'title';
+const keys = {};
 
-const canvas = document.getElementById('rink');
-const stageEl = document.getElementById('stage');
-
-const app = {
-  state: 'title',
-  match: null,
-  idle: createIdleScene(),
-  cam: createCamera(),
-  renderer: new Renderer(canvas),
-  hud: createHud(),
-  audio: createAudio(),
-  demo: null,
-  settings: { mode: 'ai', ends: 4, difficulty: 'club' },
-  pointer: { x: 640, y: 400, inside: false, insideRink: false, down: false },
-  pointerMoved: false,
-  time: 0,
-  now: performance.now() / 1000,
-  fast: false,
-  showGuide: true,
-  paused: false,
-  acc: 0,
-  last: 0,
-  demoFrozen: false,
-};
-
-const scenes = createScenes({
-  audio: app.audio,
-  onStart: (settings) => startMatch(settings),
-  onContinue: () => continueAfterSummary(),
-  onRematch: () => startMatch(app.settings),
-  onMenu: () => goMenu(),
-  onResume: () => setPaused(false),
-});
-
-// ---------- layout ----------
-
-function fitStage() {
-  const k = Math.min(window.innerWidth / STAGE.w, window.innerHeight / STAGE.h);
-  stageEl.style.transform = `translate(-50%, -50%) scale(${k})`;
-  app.renderer.resize(window.devicePixelRatio || 1);
-}
-window.addEventListener('resize', fitStage);
-
-// ---------- input ----------
-
-const input = attachInput({
-  canvas,
-  handlers: {
-    move(pointer) {
-      Object.assign(app.pointer, { x: pointer.x, y: pointer.y, inside: pointer.inside, insideRink: pointer.insideRink });
-      app.pointerMoved = true;
-    },
-    down(pointer) {
-      app.audio.unlock();
-      Object.assign(app.pointer, { down: true, x: pointer.x, y: pointer.y, insideRink: pointer.insideRink });
-      if (app.demo || app.paused) return;
-      const m = app.match;
-      if (app.state === 'playing' && m && m.phase === PHASE.AIM && pointer.insideRink) {
-        applyPointerAim(m);
-        deliverHuman();
-      }
-    },
-    up() {
-      app.pointer.down = false;
-    },
-    wheel(deltaY, pointer) {
-      if (app.demo || app.paused) return;
-      const m = app.match;
-      if (app.state !== 'playing' || !m || m.phase !== PHASE.AIM) return;
-      app.pointerMoved = false;
-      m.nudgeAim({ dWeight: -deltaY * 0.00035 });
-    },
-    key(code, e, down) {
-      if (down) onKeyDown(code, e);
-    },
+const sfx = {
+  ctx: null,
+  master: null,
+  sweepNode: null,
+  ensure() {
+    if (this.ctx) return;
+    try {
+      this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.master = this.ctx.createGain();
+      this.master.gain.value = muted ? 0 : 1;
+      this.master.connect(this.ctx.destination);
+    } catch (e) {
+      console.warn('AudioContext not supported', e);
+    }
   },
-});
-
-function onKeyDown(code, e) {
-  const m = app.match;
-  if (app.demo) return;
-
-  if (code === 'KeyM') {
-    const muted = app.audio.toggleMute();
-    app.hud.toast(muted ? 'Sound off' : 'Sound on', 1.2, app.now);
-    return;
-  }
-  if (code === 'KeyG' && app.state === 'playing') {
-    app.showGuide = !app.showGuide;
-    app.hud.toast(app.showGuide ? 'Guide line on' : 'Guide line off', 1.2, app.now);
-    return;
-  }
-
-  if (app.state === 'title') {
-    if (code === 'Enter' || code === 'Space') {
-      app.audio.unlock();
-      startMatch(scenes.settings);
-    }
-    return;
-  }
-
-  if (app.state === 'summary' || app.state === 'over') {
-    if (code === 'Enter' || code === 'Space') {
-      e?.preventDefault?.();
-      scenes.clickPrimary();
-    }
-    return;
-  }
-
-  if (app.paused) {
-    if (code === 'Escape') setPaused(false);
-    return;
-  }
-
-  if (code === 'Escape') {
-    setPaused(true);
-    return;
-  }
-  if (!m) return;
-  if (m.phase === PHASE.AIM) {
-    if (code === 'KeyQ') {
-      app.pointerMoved = false;
-      m.setAim({ spin: -1 });
-    } else if (code === 'KeyE') {
-      app.pointerMoved = false;
-      m.setAim({ spin: 1 });
-    }
-  }
-  if (code === 'KeyF') {
-    app.fast = !app.fast;
-    app.hud.toast(app.fast ? 'Fast forward on' : 'Fast forward off', 1.2, app.now);
-  }
-}
-
-// ---------- aim helpers ----------
-
-function applyPointerAim(m) {
-  const p = app.pointer;
-  if (!p.insideRink || m.phase !== PHASE.AIM) return;
-  const nx = Math.max(-1, Math.min(1, (p.x - 640) / 388));
-  const angle = nx * AIM_RANGE;
-  const weightF = Math.max(0, Math.min(1, (772 - p.y) / 720));
-  m.setAim({ angle, weightF });
-}
-
-function applyAimControls(m, dt) {
-  if (m.phase !== PHASE.AIM) return;
-  if (app.pointerMoved && app.pointer.insideRink) {
-    applyPointerAim(m);
-    app.pointerMoved = false;
-  }
-  const keys = input.keys;
-  let dA = 0;
-  let dW = 0;
-  if (keys.has('KeyA') || keys.has('ArrowLeft')) dA -= 1;
-  if (keys.has('KeyD') || keys.has('ArrowRight')) dA += 1;
-  if (keys.has('KeyW') || keys.has('ArrowUp')) dW += 1;
-  if (keys.has('KeyS') || keys.has('ArrowDown')) dW -= 1;
-  if (dA || dW) {
-    const fine = keys.has('ShiftLeft') || keys.has('ShiftRight') ? 0.3 : 1;
-    m.nudgeAim({
-      dAngle: dA * ((3.2 * Math.PI) / 180) * dt * fine,
-      dWeight: dW * 0.12 * dt * fine,
-    });
-  }
-}
-
-function deliverHuman() {
-  const m = app.match;
-  if (!m || m.phase !== PHASE.AIM) return;
-  app.audio.unlock();
-  m.deliver();
-}
-
-// ---------- match flow ----------
-
-function startMatch(settings) {
-  app.settings = { ...settings };
-  app.match = new Match({
-    mode: settings.mode,
-    ends: settings.ends,
-    difficulty: settings.difficulty,
-    seed: (Math.floor(Math.random() * 0x7fffffff) ^ 0x51ed) >>> 0,
-  });
-  app.state = 'playing';
-  app.paused = false;
-  app.fast = false;
-  app.acc = 0;
-  app.pointerMoved = false;
-  scenes.hideTitle();
-  scenes.hideModal();
-  scenes.hidePause();
-  app.hud.show();
-  app.match.start();
-  setTarget(app.cam, VIEWS.aim, true);
-  app.hud.toast(
-    settings.mode === 'practice'
-      ? 'Practice draws — no score, just the read'
-      : `${app.match.iceLabel.word} ice tonight — ${app.match.iceLabel.note}`,
-    3,
-    app.now,
-  );
-}
-
-function enterSummary() {
-  const m = app.match;
-  app.state = 'summary';
-  app.audio.bell();
-  scenes.showEndSummary(m);
-}
-
-function continueAfterSummary() {
-  const m = app.match;
-  if (!m) return;
-  app.state = 'playing';
-  m.continueAfterEnd();
-  setTarget(app.cam, VIEWS.aim, true);
-  if (m.phase === PHASE.MATCH_OVER) enterMatchOver();
-}
-
-function enterMatchOver() {
-  app.state = 'over';
-  app.audio.cheer();
-  scenes.showMatchOver(app.match);
-}
-
-function goMenu() {
-  app.match = null;
-  app.state = 'title';
-  app.paused = false;
-  app.demo = null;
-  app.hud.hide();
-  scenes.hideModal();
-  scenes.hidePause();
-  scenes.showTitle();
-  setTarget(app.cam, VIEWS.title, true);
-}
-
-function setPaused(paused) {
-  if (app.state !== 'playing' && paused) return;
-  app.paused = paused;
-  if (paused) scenes.showPause();
-  else scenes.hidePause();
-}
-
-// pause card buttons
-document.getElementById('pause').addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-action]');
-  if (!btn) return;
-  app.audio.click();
-  if (btn.dataset.action === 'resume') setPaused(false);
-  else if (btn.dataset.action === 'menu') goMenu();
-});
-
-// ---------- events from the physics ----------
-
-function drainEvents(m) {
-  const evs = m.events;
-  if (!evs.length) return;
-  const silent = !!app.demo;
-  for (const e of evs) {
-    if (e.type === 'stone') {
-      app.renderer.spawnHit(e);
-      if (!silent) {
-        app.audio.stone(e.speed);
-        addShake(app.cam, Math.min(9, e.speed * 2.2));
-      }
-    } else if (e.type === 'board') {
-      app.renderer.spawnBoard(e);
-      if (!silent) {
-        app.audio.board(e.speed);
-        addShake(app.cam, Math.min(4, e.speed));
-      }
-    } else if (e.type === 'release') {
-      if (!silent) app.audio.release();
-    } else if (e.type === 'out' || e.type === 'hogged') {
-      if (!silent) {
-        app.audio.out();
-        app.hud.toast(
-          e.type === 'hogged' ? 'Hogged — short of the far hog line' : 'Out of play — through the back line',
-          2.2,
-          app.now,
-        );
-      }
-    }
-  }
-  evs.length = 0;
-}
-
-// ---------- the loop ----------
-
-function tick(ts) {
-  requestAnimationFrame(tick);
-  const dt = Math.min(0.05, Math.max(0.001, (ts - app.last) / 1000 || 0.016));
-  app.last = ts;
-  app.now = performance.now() / 1000;
-  app.time += dt;
-
-  if (app.demo) {
-    tickDemo(dt);
-    return;
-  }
-
-  if (app.state === 'title') {
-    setTarget(app.cam, VIEWS.title);
-    updateCamera(app.cam, dt);
-    renderAll();
-    return;
-  }
-
-  const m = app.match;
-  if (!m) return;
-
-  if (app.state === 'playing' && !app.paused) {
-    applyAimControls(m, dt);
-    app.acc += dt * (app.fast ? 2.4 : 1);
-    let steps = 0;
-    while (app.acc >= STEP && steps++ < 16) {
-      app.acc -= STEP;
-      // the broom answers the player's hand
-      if (m.phase === PHASE.SLIDE && m.shot && !m.shot.isAI) {
-        const want = app.pointer.down || input.keys.has('Space');
-        m.setSweeping(want);
-      }
-      m.update(STEP);
-      drainEvents(m);
-      if (m.phase !== PHASE.SLIDE && m.phase !== PHASE.AI_THINKING) break;
-    }
-    if (m.phase === PHASE.END_SUMMARY) enterSummary();
-    else if (m.phase === PHASE.MATCH_OVER) enterMatchOver();
-
-    // broom hiss follows the actual sweep level
-    const shot = m.shot;
-    if (m.phase === PHASE.SLIDE && shot && !shot.isAI) app.audio.sweep(shot.sweepLevel > 0.05, shot.sweepLevel);
-    else app.audio.sweep(false);
-
-    // ice spray while sweeping
-    if (m.phase === PHASE.SLIDE && shot && shot.sweepLevel > 0.25) {
-      const stone = m.currentStone();
-      if (stone && !stone.out) {
-        const v = Math.hypot(stone.vx, stone.vy) || 1;
-        app.renderer.spawnFrost(stone.x, stone.y, stone.vx / v, stone.vy / v, shot.sweepLevel);
-      }
-    }
-    app.renderer.updateParticles(dt);
-  }
-
-  if (app.state === 'playing' || app.state === 'summary' || app.state === 'over') {
-    setTarget(app.cam, viewForMatch(m));
-    updateCamera(app.cam, dt);
-  }
-  renderAll();
-}
-
-function tickDemo(dt) {
-  const m = app.match;
-  const demo = app.demo;
-  if (!demo.state.done) {
-    const t0 = performance.now();
-    let guard = 0;
-    while (!demo.state.done && performance.now() - t0 < 42 && guard++ < 4000) {
-      const frozen = demo.step(m, 1 / 60);
-      drainEvents(m);
-      if (frozen) break;
-    }
-    if (demo.state.done) onDemoFrozen();
-  } else if (!app.demoFrozen) {
-    onDemoFrozen();
-  }
-  if (demo.pointer) Object.assign(app.pointer, demo.pointer);
-  const view = viewForMatch(m);
-  setTarget(app.cam, view, true);
-  updateCamera(app.cam, dt);
-  if (!demo.state.done) app.renderer.updateParticles(dt);
-  renderAll();
-}
-
-function onDemoFrozen() {
-  app.demoFrozen = true;
-  const m = app.match;
-  if (m.phase === PHASE.MATCH_OVER) {
-    app.state = 'over';
-    scenes.showMatchOver(m);
-  } else if (m.phase === PHASE.END_SUMMARY) {
-    app.state = 'summary';
-    scenes.showEndSummary(m);
-  }
-  if (app.demo.pointer) Object.assign(app.pointer, app.demo.pointer);
-  // settle the camera on the frozen moment
-  setTarget(app.cam, viewForMatch(m), true);
-  window.__curling.frozen = true;
-}
-
-function renderAll() {
-  const isTitle = app.state === 'title';
-  const m = isTitle ? app.idle : app.match;
-  const view = {
-    match: m,
-    cam: app.cam,
-    now: app.now,
-    time: app.time,
-    showGuide: isTitle ? true : app.showGuide,
-    reticle: null,
-  };
-  if (!isTitle && m && m.phase === PHASE.AIM && app.match?.shot) {
-    if (app.pointer.insideRink || app.demo) {
-      const band = weightBandOf(app.match.shot.weightF ?? 0.45);
-      view.reticle = { x: app.pointer.x, y: app.pointer.y, color: band.color, active: app.pointer.down };
-    }
-  }
-  app.renderer.draw(view);
-  if (!isTitle && app.match) {
-    app.hud.update({ match: app.match, cam: app.cam, now: app.now, time: app.time, pointer: app.pointer });
-  }
-}
-
-// ---------- boot ----------
-
-window.__curling = {
-  app,
-  startMatch,
-  frozen: false,
-  deliver: () => deliverHuman(),
-  aim(angle, weightF, spin) {
-    if (app.match?.phase === PHASE.AIM) app.match.setAim({ angle, weightF, spin });
+  tone(freq, dur = 0.2, type = 'sine', gain = 0.2) {
+    this.ensure();
+    if (!this.ctx) return;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.frequency.value = freq;
+    osc.type = type;
+    g.gain.setValueAtTime(gain, this.ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + dur);
+    osc.connect(g).connect(this.master);
+    osc.start();
+    osc.stop(this.ctx.currentTime + dur);
   },
+  release() {
+    this.tone(200, 0.15, 'triangle', 0.1);
+  },
+  hit(speed) {
+    const gain = Math.min(1, speed * 0.5);
+    this.tone(100, 0.3, 'sawtooth', gain);
+  },
+  sweep(on) {
+    this.ensure();
+    if (!this.ctx) return;
+    if (!on) {
+      if (this.sweepNode) {
+        try { this.sweepNode.stop(); this.sweepNode.disconnect(); } catch (e) {}
+        this.sweepNode = null;
+      }
+      return;
+    }
+    if (this.sweepNode) return; // already sweeping
+    const buffer = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1400;
+    src.connect(filter).connect(this.master);
+    src.start();
+    this.sweepNode = src;
+  },
+  chime() {
+    this.tone(440, 0.12, 'triangle', 0.2);
+    setTimeout(() => this.tone(660, 0.12, 'triangle', 0.2), 150);
+  }
 };
-
-fitStage();
-app.last = performance.now();
-
-const demoSpec = parseDemo();
-if (demoSpec) {
-  app.demo = createDemo(demoSpec);
-  app.match = new Match({
-    mode: demoSpec.mode,
-    ends: demoSpec.ends,
-    difficulty: demoSpec.difficulty,
-    seed: demoSpec.seed,
+const OVERLAY_IDS = { title: 'title-screen', end: 'end-card', final: 'final-card', pause: 'pause-screen' };
+function showOverlay(name) {
+  Object.values(OVERLAY_IDS).forEach(id => {
+    const el = $(id);
+    if (el) el.hidden = true;
   });
-  app.state = 'playing';
-  scenes.hideTitle();
-  app.hud.show();
-  app.match.start();
-  app.cam = createCamera();
-  setTarget(app.cam, VIEWS.aim, true);
-} else {
-  setTarget(app.cam, VIEWS.title, true);
+  if (name !== 'none' && OVERLAY_IDS[name]) {
+    const el = $(OVERLAY_IDS[name]);
+    if (el) el.hidden = false;
+  }
+  overlay = name;
 }
 
-requestAnimationFrame(tick);
+let hudCache = {};
+function updateHud() {
+  if (!match) return;
+  const redTotal = match.total('red');
+  const goldTotal = match.total('gold');
+  if (hudCache.redTotal !== redTotal) { $('#total-red').textContent = redTotal; hudCache.redTotal = redTotal; }
+  if (hudCache.goldTotal !== goldTotal) { $('#total-gold').textContent = goldTotal; hudCache.goldTotal = goldTotal; }
+  const hammerRed = $('#hammer-red');
+  const hammerGold = $('#hammer-gold');
+  const isRedHammer = match.hammer === 'red';
+  if (hudCache.hammerRed !== isRedHammer) { hammerRed.hidden = !isRedHammer; hammerGold.hidden = isRedHammer; hudCache.hammerRed = isRedHammer; }
+  // ends list
+  const endsEl = $('#ends');
+  const maxEnd = Math.max(RULES.ends, match.scores.red.length);
+  const endKey = [maxEnd, match.endNumber, match.scores.red.join(','), match.scores.gold.join(',')].join('|');
+  if (hudCache.endKey !== endKey) {
+    endsEl.innerHTML = '';
+    for (let i = 1; i <= maxEnd; i++) {
+      const li = document.createElement('li');
+      if (i - 1 === match.endNumber) li.classList.add('current');
+      const redSpan = document.createElement('span');
+      redSpan.textContent = match.scores.red[i - 1] || '·';
+      const goldSpan = document.createElement('span');
+      goldSpan.textContent = match.scores.gold[i - 1] || '·';
+      li.appendChild(redSpan);
+      li.appendChild(goldSpan);
+      endsEl.appendChild(li);
+    }
+    hudCache.endKey = endKey;
+  }
+  if (hudCache.message !== match.message) { $('#banner').textContent = match.message; hudCache.message = match.message; }
+  const weight = match.shot?.weight ?? 0;
+  const band = weightBandOf(weight).name;
+  if (hudCache.band !== band) { $('#weight-band').textContent = band; hudCache.band = band; }
+  const weightVal = weight.toFixed(2);
+  if (hudCache.weightVal !== weightVal) { $('#weight-value').textContent = weightVal; hudCache.weightVal = weightVal; }
+  const speedTxt = (speedFromWeight(weight).toFixed(2) + ' m/s');
+  if (hudCache.speedTxt !== speedTxt) { $('#weight-meta').textContent = speedTxt; hudCache.speedTxt = speedTxt; }
+  $('#weight-fill').style.height = (weight * 100) + '%';
+  const iceTxt = match.ice > 1.025 ? 'Ice · Heavy' : match.ice < 0.975 ? 'Ice · Keen' : 'Ice · True';
+  if (hudCache.iceTxt !== iceTxt) { $('#ice-chip').textContent = iceTxt; hudCache.iceTxt = iceTxt; }
+  $('#stamina-fill').style.width = (match.stamina * 100) + '%';
+  // hint based on phase
+  let hint = '';
+  switch (match.phase) {
+    case 'aim': hint = 'Move the mouse to aim · click to deliver · Q/E curl'; break;
+    case 'slide': hint = 'Hold Space or the mouse button to sweep'; break;
+    case 'endOver':
+    case 'complete': hint = 'Press Enter to continue'; break;
+    default: hint = '';
+  }
+  if (hudCache.hint !== hint) { $('#hint').textContent = hint; hudCache.hint = hint; }
+}
+
+function fillBands() {
+  const container = $('#weight-bands');
+  if (!container) return;
+  container.innerHTML = '';
+  const names = ['Hog', 'Guard', 'Draw', 'Through', 'Takeout', 'Peel'];
+  names.forEach(n => {
+    const span = document.createElement('span');
+    span.textContent = n;
+    container.appendChild(span);
+  });
+}
+
+function updateEndCard() {
+  const title = $('#end-title');
+  const body = $('#end-body');
+  const le = match.lastEnd || { endNumber: match.endNumber, team: null, points: 0, blank: true };
+  title.textContent = le.blank ? `End ${le.endNumber} · blank end` : `End ${le.endNumber} · ${TEAMS[le.team].name} scores ${le.points}`;
+  const totalRed = match.total('red');
+  const totalGold = match.total('gold');
+  body.textContent = `Frostwick ${totalRed} – ${totalGold} Halloway · Hammer: ${TEAMS[match.hammer].name}`;
+}
+
+function updateFinalCard() {
+  const title = $('#final-title');
+  const score = $('#final-score');
+  if (match.winner) {
+    title.textContent = `${match.winner === 'red' ? 'Frostwick' : 'Halloway'} takes the bonspiel`;
+    const totalRed = match.total('red');
+    const totalGold = match.total('gold');
+    score.textContent = `${TEAMS.red.name} ${totalRed} – ${totalGold} ${TEAMS.gold.name}`;
+  } else {
+    title.textContent = 'All square';
+    score.textContent = '';
+  }
+}
+function queryParams() { return new URLSearchParams(location.search); }
+function seedFromQuery() { const p = queryParams(); const s = p.get('seed'); return s ? Number(s) : Date.now() % 2147483647; }
+function startMatch(m, diff) {
+  mode = m;
+  difficulty = diff;
+  match = new Match({ seed: seedFromQuery(), difficulty: diff, mode: m });
+  match.start();
+  preview = null; previewKey = ''; trail = []; accum = 0; aiDelay = 0; paused = false;
+  showOverlay('none');
+  fillBands();
+  updateHud();
+  const demo = queryParams().get('demo');
+  if (demo) applyDemo(demo);
+}
+function humanTurn() { return match && match.phase === 'aim' && (mode === 'two' || match.currentTeam === 'red'); }
+function computePreview() {
+  if (!humanTurn() || !guide) { preview = null; return; }
+  const key = [match.shot.x.toFixed(3), match.shot.weight.toFixed(3), match.shot.spin, match.ice.toFixed(3), match.stones.length, match.throwIndex].join('|');
+  if (key !== previewKey) {
+    previewKey = key;
+    preview = traceShot(match.stones, { x: match.shot.x, spin: match.shot.spin, speed: speedFromWeight(match.shot.weight), sweep: 0 }, match.ice);
+  }
+}
+function deliver() {
+  if (humanTurn()) {
+    match.deliver();
+    preview = null;
+    trail = [{ x: match.shot.x, y: SHEET.releaseY }];
+    sfx.release();
+  }
+}
+function bindInput() {
+  const canvas = $('rink');
+  canvas.addEventListener('mousemove', (e) => {
+    if (!humanTurn()) return;
+    const rect = canvas.getBoundingClientRect();
+    const cssX = (e.clientX - rect.left) * (renderer.w / rect.width);
+    match.shot.x = clamp((cssX - renderer.w / 2) / renderer.cam.scale, -1.6, 1.6);
+    const ny = 1 - (e.clientY - rect.top) / rect.height;
+    match.shot.weight = clamp(ny, 0.05, 1);
+  });
+  canvas.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    if (humanTurn()) {
+      deliver();
+    } else if (match.phase === 'slide') {
+      mouseSweep = true;
+    }
+  });
+  window.addEventListener('mouseup', () => { mouseSweep = false; });
+  window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; fast = false; sfx.sweep(false); });
+  // keyboard
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    switch (e.code) {
+      case 'Space':
+        if (overlay === 'end') $('#end-next').click();
+        else if (overlay === 'final') $('#final-again').click();
+        else { sweepHeld = true; }
+        e.preventDefault();
+        break;
+      case 'ArrowLeft': if (humanTurn()) match.shot.x = clamp(match.shot.x - 0.08, -1.6, 1.6); break;
+      case 'ArrowRight': if (humanTurn()) match.shot.x = clamp(match.shot.x + 0.08, -1.6, 1.6); break;
+      case 'ArrowUp': if (humanTurn()) match.shot.weight = clamp(match.shot.weight + 0.02, 0.05, 1); break;
+      case 'ArrowDown': if (humanTurn()) match.shot.weight = clamp(match.shot.weight - 0.02, 0.05, 1); break;
+      case 'KeyQ': if (humanTurn()) match.shot.spin = -1; break;
+      case 'KeyE': if (humanTurn()) match.shot.spin = 1; break;
+      case 'KeyG': guide = !guide; break;
+      case 'KeyF': fast = true; break;
+      case 'KeyM': muted = !muted; if (sfx.master) sfx.master.gain.value = muted ? 0 : 1; break;
+      case 'Escape': if (overlay === 'none' || overlay === 'pause') { paused = overlay === 'none'; sfx.sweep(false); showOverlay(paused ? 'pause' : 'none'); } break;
+      case 'Enter':
+        if (overlay === 'end') $('#end-next').click();
+        else if (overlay === 'final') $('#final-again').click();
+        break;
+      case 'KeyD': // dummy for difficulty toggle handled elsewhere
+        break;
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    switch (e.code) {
+      case 'Space': sweepHeld = false; break;
+      case 'KeyF': fast = false; break;
+    }
+  });
+  // UI buttons
+  document.querySelectorAll('.diff').forEach(btn => {
+    btn.addEventListener('click', () => {
+      difficulty = btn.dataset.difficulty;
+      document.querySelectorAll('.diff').forEach(b => b.classList.toggle('active', b===btn));
+    });
+  });
+  $('#start-ai').addEventListener('click', () => startMatch('ai', difficulty));
+  $('#start-two').addEventListener('click', () => startMatch('two', difficulty));
+  $('#end-next').addEventListener('click', () => {
+    showOverlay('none');
+    match.nextEnd();
+    updateHud();
+    if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); }
+  });
+  $('#final-again').addEventListener('click', () => showOverlay('title'));
+  $('#pause-resume').addEventListener('click', () => { paused = false; showOverlay('none'); });
+  $('#pause-menu').addEventListener('click', () => { paused = false; sfx.sweep(false); showOverlay('title'); });
+}
+function update(dt) {
+  if (!match) return;
+  if (match.phase === 'aim') {
+    if (mode === 'ai' && match.currentTeam === 'gold') {
+      aiDelay += dt;
+      preview = null;
+      if (aiDelay > 0.8) {
+        aiDelay = 0;
+        aiTakeShot(match);
+        trail = [{ x: match.shot.x, y: SHEET.releaseY }];
+        sfx.release();
+      }
+    } else {
+      computePreview();
+    }
+  } else if (match.phase === 'slide') {
+    const steps = (fast ? 4 : 1) * dt;
+    accum += steps;
+    const canSweep = mode === 'two' || match.currentTeam === 'red';
+    const sweeping = (sweepHeld || mouseSweep) && match.stamina > 0 && canSweep;
+    while (accum >= PHYS.dt) {
+      accum -= PHYS.dt;
+      match.step(PHYS.dt, sweeping);
+      if (match.phase !== 'slide') break;
+    }
+    // record trail
+    if (match.stones.length) {
+      const stone = match.stones[match.stones.length - 1];
+      if (stone && stone.moving) {
+        const now = performance.now();
+        if (now - trailClock > 40) {
+          trailClock = now;
+          trail.push({ x: stone.x, y: stone.y });
+          if (trail.length > 120) trail.shift();
+        }
+      }
+    }
+    sfx.sweep(sweeping);
+    if (match.phase !== 'slide') sfx.sweep(false);
+    if (match.phase === 'endOver') { updateEndCard(); showOverlay('end'); }
+    if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
+  }
+}
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - lastNow) / 1000 || 0);
+  lastNow = now;
+  if (match && !paused && overlay === 'none') update(dt);
+  if (match) {
+    renderer.updateCamera(match, dt);
+    renderer.draw({ match, time: now / 1000, preview, sweep: { active: match.sweeping, stamina: match.stamina }, trail });
+    updateHud();
+  }
+  requestAnimationFrame(frame);
+}
+
+function applyDemo(name) {
+  if (!match) return;
+  switch (name) {
+    case 'aim': {
+      match.scores = { red: [1, 0], gold: [0, 2] };
+      match.endNumber = 3;
+      match.hammer = 'red';
+      match.currentTeam = 'red';
+      match.throwIndex = 6;
+      match.phase = 'aim';
+      match.stones = [
+        createStone(101, 'red', 0.25, 28.15, 0, 0, 1),
+        createStone(102, 'gold', -0.35, 28.05, 0, 0, -1),
+        createStone(103, 'red', -0.95, 29.1, 0, 0, 1),
+        createStone(104, 'gold', 1.1, 27.4, 0, 0, -1)
+      ];
+      match.stones.forEach(s => { s.moving = false; s.live = true; });
+      match.shot = { x: -0.55, weight: 0.47, spin: 1 };
+      match.message = 'End 3 · Frostwick to throw';
+      previewKey = '';
+      break;
+    }
+    case 'sweep': {
+      match.scores = { red: [1], gold: [0] };
+      match.endNumber = 2;
+      match.hammer = 'gold';
+      match.currentTeam = 'red';
+      match.throwIndex = 3;
+      match.phase = 'aim';
+      match.stones = [
+        createStone(201, 'gold', 0.15, 28.4, 0, 0, 1),
+        createStone(202, 'red', -0.4, 28.9, 0, 0, -1)
+      ];
+      match.shot = { x: -0.3, weight: 0.5, spin: 1 };
+      match.deliver();
+      for (let i = 0; i < 1200 && match.phase === 'slide'; i++) {
+        match.step(PHYS.dt, true);
+        const s = match.stones[match.stones.length - 1];
+        trail.push({ x: s.x, y: s.y });
+        if (s.y > 24.2) break;
+      }
+      match.message = 'End 2 · Frostwick sweeping a draw';
+      break;
+    }
+    case 'final': {
+      match.scores = { red: [1, 0, 2, 2], gold: [2, 0, 0, 0] };
+      match.endNumber = 4;
+      match.phase = 'complete';
+      match.winner = 'red';
+      match.message = 'Frostwick wins 5–2';
+      updateFinalCard();
+      showOverlay('final');
+      break;
+    }
+  }
+}
+
+function boot() {
+  const canvas = $('rink');
+  renderer = new Renderer(canvas);
+  window.addEventListener('resize', () => renderer.resize());
+  fillBands();
+  bindInput();
+  startMatch('ai', difficulty);
+  if (!queryParams().get('demo')) showOverlay('title');
+  window.__curling = { get match() { return match; }, get preview() { return preview; }, get overlay() { return overlay; } };
+  requestAnimationFrame((t) => { lastNow = t; requestAnimationFrame(frame); });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

@@ -1,6 +1,6 @@
 [
-  { "name": "1-cover.jpg", "query": "?shot=sweep&seed=20261230" },
-  { "name": "2-aim.jpg", "query": "?shot=aim&seed=4242" },
-  { "name": "3-takeout.jpg", "query": "?shot=takeout&seed=101" },
-  { "name": "4-final.jpg", "query": "?shot=final&seed=101" }
+  { "name": "1-cover.jpg", "query": "?demo=sweep&seed=20261230" },
+  { "name": "2-aim.jpg", "query": "?demo=aim&seed=4242" },
+  { "name": "3-title.jpg", "query": "?seed=101" },
+  { "name": "4-final.jpg", "query": "?demo=final&seed=101" }
 ]

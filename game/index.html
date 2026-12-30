@@ -1,109 +1,66 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Aurora Bonspiel — midnight curling</title>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aurora Bonspiel</title>
   <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div id="stage">
-    <canvas id="rink" width="1280" height="800"></canvas>
-
-    <div id="hud" class="hidden">
-      <aside id="panel-left" class="panel">
-        <div class="brand">
-          <div class="brand-title">Aurora Bonspiel</div>
-          <div class="brand-sub">Midnight Curling Club</div>
-        </div>
-        <div class="endline">
-          <span id="end-label">END 1 OF 4</span>
-          <span id="ice-chip" class="chip">ICE · TRUE</span>
-        </div>
-        <table id="scorecard">
-          <thead><tr id="score-head"></tr></thead>
-          <tbody>
-            <tr id="row-red" class="team-row">
-              <th><span class="dot dot-red"></span>Frostwick</th>
-            </tr>
-            <tr id="row-gold" class="team-row">
-              <th><span class="dot dot-gold"></span>Halloway</th>
-            </tr>
-          </tbody>
-        </table>
-        <div class="divider"></div>
-        <div class="stat"><span>Hammer</span><b id="hammer-name">—</b></div>
-        <div class="stat"><span>Shot stone</span><b id="shot-stone">—</b></div>
-        <div class="stat"><span>In the house</span><b id="house-count">0 – 0</b></div>
-        <div class="divider"></div>
-        <div id="turn-text" class="turn-text">Frostwick to throw</div>
-        <div id="ice-note" class="ice-note"></div>
-      </aside>
-
-      <aside id="panel-right" class="panel">
-        <div class="panel-title">Weight</div>
-        <div class="gauge-area">
-          <div class="gauge" id="gauge">
-            <div class="gauge-fill" id="gauge-fill"></div>
-            <div class="gauge-mark" id="gauge-mark"></div>
-          </div>
-          <div class="gauge-scale" id="gauge-scale"></div>
-        </div>
-        <div class="weight-readout">
-          <div class="weight-name" id="weight-name">Draw</div>
-          <div class="weight-sub" id="weight-sub">28.1 m · 6.96 m/s</div>
-        </div>
-        <div class="stat"><span>Line</span><b id="aim-angle">0.0°</b></div>
-        <div class="stat"><span>Curl</span><b id="curl-dir">In-turn →</b></div>
-        <div class="stamina">
-          <div class="stat"><span>Sweep legs</span><b id="stamina-text">100%</b></div>
-          <div class="bar"><i id="stamina-fill"></i></div>
-        </div>
-        <div class="panel-title small">Sheet</div>
-        <canvas id="minimap" width="150" height="290"></canvas>
-      </aside>
-
-      <div id="banner" class="banner hidden"></div>
-      <div id="hint" class="hint"></div>
-      <div id="sweep-prompt" class="sweep-prompt hidden">
-        <span class="sweep-word">Sweep!</span>
-        <span class="sweep-keys">hold <kbd>Space</kbd> or the mouse button</span>
+  <div id="app">
+    <canvas id="rink"></canvas>
+    <header id="scoreboard">
+      <div class="team red" id="team-red">
+        <span class="team-name">Frostwick</span>
+        <span class="team-total" id="total-red">0</span>
+        <span class="hammer" id="hammer-red" hidden>HAMMER</span>
       </div>
-      <div id="toast" class="toast hidden"></div>
-    </div>
-
-    <div id="title" class="screen">
-      <div class="title-card">
-        <div class="title-kicker">Make.fun Bonspiel · 2026</div>
-        <h1>Aurora Bonspiel</h1>
-        <p class="title-sub">A midnight curling match at the edge of the north. Read the ice, choose your weight, work the broom.</p>
-        <div class="setup">
-          <div class="setup-row">
-            <label>Match</label>
-            <div class="seg" id="seg-mode"></div>
-          </div>
-          <div class="setup-row">
-            <label>Ends</label>
-            <div class="seg" id="seg-ends"></div>
-          </div>
-          <div class="setup-row">
-            <label>House AI</label>
-            <div class="seg" id="seg-diff"></div>
-          </div>
-        </div>
-        <button id="start-btn" class="primary">Step onto the ice</button>
-        <div class="title-help">
-          <div><kbd>Mouse</kbd> aim left / right and pick weight up / down</div>
-          <div><kbd>A</kbd><kbd>D</kbd> fine line · <kbd>W</kbd><kbd>S</kbd> fine weight · <kbd>Q</kbd><kbd>E</kbd> curl</div>
-          <div><kbd>Click</kbd> deliver · hold <kbd>Space</kbd> to sweep · <kbd>G</kbd> guide · <kbd>M</kbd> mute</div>
-        </div>
+      <ol id="ends" class="ends" aria-label="Ends"></ol>
+      <div class="team gold" id="team-gold">
+        <span class="team-name">Halloway</span>
+        <span class="team-total" id="total-gold">0</span>
+        <span class="hammer" id="hammer-gold" hidden>HAMMER</span>
       </div>
-    </div>
-
-    <div id="modal" class="screen hidden"></div>
-    <div id="pause" class="screen hidden"></div>
+    </header>
+    <div id="banner" class="banner" role="status"></div>
+    <aside id="gauge">
+      <div class="gauge-head"><span id="weight-band">Draw</span><span id="weight-value">0.46</span></div>
+      <div class="gauge-track"><div class="gauge-fill" id="weight-fill"></div><div class="gauge-bands" id="weight-bands"></div></div>
+      <div class="gauge-meta" id="weight-meta">6.97 m/s</div>
+      <div class="chip" id="ice-chip">Ice · True</div>
+      <div class="stamina"><div class="stamina-fill" id="stamina-fill"></div></div>
+      <div class="gauge-foot">Hold Space to sweep</div>
+    </aside>
+    <div id="hint" class="hint">Move the mouse to aim · click to deliver · hold Space to sweep</div>
+    <section id="title-screen" class="overlay">
+      <h1>Aurora Bonspiel</h1>
+      <p class="tagline">Curling under the northern lights — four ends, eight stones a side, sweep your way to the button.</p>
+      <div class="difficulty" id="difficulty">
+        <button class="diff" data-difficulty="club">Club Night</button>
+        <button class="diff active" data-difficulty="provincial">Provincial</button>
+        <button class="diff" data-difficulty="world">World Tour</button>
+      </div>
+      <button id="start-ai" class="primary">Club match vs AI</button>
+      <button id="start-two">Two players</button>
+      <p class="keys">Mouse aim · click deliver · hold Space sweep · Q/E curl · G guide · F fast-forward · M mute · Esc pause</p>
+    </section>
+    <section id="end-card" class="overlay card" hidden>
+      <h2 id="end-title"></h2>
+      <p id="end-body"></p>
+      <button id="end-next" class="primary">Next end</button>
+    </section>
+    <section id="final-card" class="overlay card" hidden>
+      <h2 id="final-title"></h2>
+      <p id="final-score"></p>
+      <button id="final-again" class="primary">Play again</button>
+    </section>
+    <section id="pause-screen" class="overlay card" hidden>
+      <h2>Paused</h2>
+      <button id="pause-resume" class="primary">Back to the rink</button>
+      <button id="pause-menu">Main menu</button>
+    </section>
   </div>
-  <script type="module" src="./src/main.js"></script>
+  <script type="module" src="src/main.js"></script>
 </body>
 </html>

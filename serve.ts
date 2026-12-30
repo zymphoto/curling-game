@@ -1,7 +1,7 @@
 // Dev helper: `node serve.ts` (or `node serve.ts --port 9000`) puts game/ on
 // http://localhost:8080 so Aurora Bonspiel can be played in desktop Chrome without any build
 // step. Node 22 standard library only. It is only for playing locally; the shipped game is the
-// static folder itself and runs from file:// or any static host.
+// static folder itself and runs from any static host (ES modules need http, not file://).
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, resolve, sep } from 'node:path';

@@ -1,550 +1,248 @@
-// game.js — the match: ends, turns, the hammer, the draw-off, delivery variance,
-// the broom's stamina and the hand-over from one shot to the next.
+import { SHEET, PHYS, DIFFICULTY, RULES, TEAMS, speedFromWeight } from './config.js';
+import { createStone, traceShot, stepWorld, removeDead } from './physics.js';
 
-import {
-  PHYS,
-  SHEET,
-  TEAMS,
-  FAR_TEE,
-  FAR_HOG,
-  FAR_BACK,
-  RELEASE_Y,
-  DIFFICULTIES,
-  speedFromWeight,
-  weightBandOf,
-  nominalDistance,
-} from './config.js';
-import { makeRng } from './rng.js';
-import { createStone, stepStones, traceStone, anyMoving, isHogged } from './physics.js';
-import { evaluateHouse, shotStone, hammerAfterEnd, firstThrower, inHouse, distanceToTee } from './sheet.js';
-import { chooseAiShot } from './ai.js';
-
-export const PHASE = {
-  DRAW_OFF: 'drawOff',
-  AIM: 'aim',
-  AI_THINKING: 'aiThinking',
-  SLIDE: 'slide',
-  END_SUMMARY: 'endSummary',
-  MATCH_OVER: 'matchOver',
-};
-
-export const STONES_PER_END = 16;
-
-export function iceReport(factor) {
-  if (factor <= 0.972) return { word: 'Keen', note: 'the pebble is fast tonight — stones run far' };
-  if (factor >= 1.028) return { word: 'Heavy', note: 'the ice is slow — stones die early' };
-  return { word: 'True', note: 'honest ice — what you throw is what you get' };
+// simple mulberry32 rng
+export function makeRng(seed) {
+  return function() {
+    let t = (seed += 0x6D2B79F5);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
+function other(team) { return team === 'red' ? 'gold' : 'red'; }
+
 export class Match {
-  constructor(options = {}) {
-    this.mode = options.mode ?? 'ai';
-    this.ends = options.ends ?? 4;
-    this.difficulty = options.difficulty ?? 'club';
-    this.seed = options.seed ?? 20261230;
-    this.rng = makeRng(this.seed);
-    this.teams = Object.fromEntries(TEAMS.map((t) => [t.id, t]));
-    this.teamOrder = ['red', 'gold'];
-
+  constructor({ seed, difficulty = 'provincial', mode = 'ai' } = {}) {
+    this.rng = makeRng(seed || Date.now());
+    this.difficulty = difficulty;
+    this.mode = mode;
     this.scores = { red: [], gold: [] };
-    this.hammer = 'red';
-    this.endNumber = 0;
+    this.endNumber = 1;
+    this.hammer = null;
+    this.phase = 'complete';
     this.stones = [];
-    this.removed = [];
-    this.trails = [];
-    this.paths = {};
-    this.events = []; // physics events for sound and particles, drained by the renderer
-    this.stoneSeq = 0;
     this.throwIndex = 0;
-    this.turn = 'red';
-    this.phase = PHASE.DRAW_OFF;
-    this.shot = null;
-    this.lastShot = null;
-    this.endResult = null;
-    this.matchResult = null;
-    this.drawOff = null;
-    this.inDrawOff = false;
-    this.aiTimer = 0;
-    this.paused = false;
-    this.ice = { factor: 1 };
-    this.iceLabel = iceReport(1);
-    this.practiceCount = 0;
-    this.history = [];
-    this.lastSpin = 1;
+    this.ice = 1;
+    this.stamina = 1;
+    this.shot = { x: 0, weight: 0.46, spin: 1 };
+    this.message = '';
+    this.lastEnd = null;
+    this.winner = null;
+    this.sweeping = false;
+    this.nextId = 1;
   }
-
-  other(team) {
-    return team === 'red' ? 'gold' : 'red';
-  }
-
-  isHuman(team) {
-    if (this.mode === 'ai') return team === 'red';
-    return true; // two players, or practice (only red throws)
-  }
-
-  get variance() {
-    return DIFFICULTIES[this.difficulty]?.releaseVariance ?? PHYS.releaseVariance;
-  }
-
-  total(team) {
-    return this.scores[team].reduce((a, b) => a + b, 0);
-  }
-
-  rollIce() {
-    const f = this.rng.range(PHYS.iceFactorMin, PHYS.iceFactorMax);
-    const rounded = Math.round(f * 1000) / 1000;
-    this.ice = { factor: rounded };
-    this.iceLabel = iceReport(rounded);
-    return this.ice;
-  }
-
-  // ---------- flow ----------
 
   start() {
     this.scores = { red: [], gold: [] };
-    this.endNumber = 0;
-    this.throwIndex = 0;
+    this.endNumber = 1;
     this.stones = [];
-    this.removed = [];
-    this.trails = [];
-    this.paths = {};
-    this.history = [];
-    this.matchResult = null;
-    this.practiceCount = 0;
-    this.inDrawOff = false;
-    if (this.mode === 'practice') {
-      this.rollIce();
-      this.turn = 'red';
-      this.hammer = 'red';
-      this.beginAim();
-      return;
-    }
-    this.startDrawOff();
+    this.stamina = 1;
+    // draw-off
+    this.hammer = this.rng() < 0.5 ? 'red' : 'gold';
+    const hammerTeam = TEAMS[this.hammer].name;
+    this.message = `${hammerTeam} wins draw-off and takes hammer`;
+    this.beginEnd();
   }
 
-  startDrawOff() {
-    this.phase = PHASE.DRAW_OFF;
-    this.inDrawOff = true;
-    this.drawOff = { red: null, gold: null, winner: null, done: false };
+  beginEnd() {
+    this.ice = PHYS.iceMin + this.rng() * (PHYS.iceMax - PHYS.iceMin);
     this.stones = [];
-    this.removed = [];
-    this.trails = [];
-    this.paths = {};
     this.throwIndex = 0;
-    this.turn = 'red';
-    this.rollIce();
-    this.nextThrow();
+    this.stamina = 1;
+    this.phase = 'aim';
+    this.currentTeam = this.throwIndex % 2 === 0 ? other(this.hammer) : this.hammer;
+    this.shot = { x: 0, weight: 0.46, spin: 1 };
+    this.lastEnd = null;
+    const teamName = TEAMS[this.currentTeam].name;
+    this.message = `End ${this.endNumber} · ${teamName} to throw`;
   }
 
-  startEnd(n) {
-    this.inDrawOff = false;
-    this.endNumber = n;
-    this.throwIndex = 0;
-    this.stones = [];
-    this.removed = [];
-    this.trails = [];
-    this.paths = {};
-    this.endResult = null;
-    this.lastShot = null;
-    this.rollIce();
-    this.turn = firstThrower(this.hammer);
-    this.nextThrow();
-  }
-
-  nextThrow() {
-    if (this.isHuman(this.turn)) {
-      this.beginAim();
-    } else {
-      this.phase = PHASE.AI_THINKING;
-      this.aiTimer = 0.85;
-      this.shot = null;
-    }
-  }
-
-  beginAim() {
-    this.phase = PHASE.AIM;
-    const spin = this.lastSpin;
-    // a sensible starting read: a draw aimed to finish on the button
-    const angle = -spin * 1.05 * (Math.PI / 180);
-    this.shot = {
-      team: this.turn,
-      angle,
-      weightF: 0.455,
-      spin,
-      isAI: false,
-      sweeping: false,
-      sweepLevel: 0,
-      sweepStamina: PHYS.sweepStamina,
-      t: 0,
-      predicted: null,
-    };
-    this.refreshAimPreview();
-  }
-
-  /** Recompute the preview path for the current aim and weight (nominal ice, no broom). */
-  refreshAimPreview() {
-    if (!this.shot) return;
-    const speed = speedFromWeight(this.shot.weightF);
-    const probe = createStone({
-      id: '__aim__',
-      team: this.shot.team,
-      x: 0,
-      y: RELEASE_Y,
-      vx: Math.sin(this.shot.angle) * speed,
-      vy: Math.cos(this.shot.angle) * speed,
-      spin: this.shot.spin,
-    });
-    const trace = traceStone(probe, this.stones, this.ice, { sweep: 0 });
-    this.shot.predicted = trace;
-    this.shot.predictedSpeed = speed;
-    this.shot.predictedBand = weightBandOf(this.shot.weightF);
-  }
-
-  setAim({ angle, weightF, spin }) {
-    if (!this.shot || this.phase !== PHASE.AIM) return;
-    if (angle !== undefined) this.shot.angle = angle;
-    if (weightF !== undefined) this.shot.weightF = Math.min(1, Math.max(0, weightF));
-    if (spin !== undefined) this.shot.spin = spin >= 0 ? 1 : -1;
-    this.lastSpin = this.shot.spin;
-    this.refreshAimPreview();
-  }
-
-  nudgeAim({ dAngle, dWeight }) {
-    if (!this.shot || this.phase !== PHASE.AIM) return;
-    this.setAim({
-      angle: this.shot.angle + (dAngle ?? 0),
-      weightF: this.shot.weightF + (dWeight ?? 0),
-    });
-  }
-
-  toggleSpin() {
-    if (!this.shot || this.phase !== PHASE.AIM) return;
-    this.setAim({ spin: -this.shot.spin });
-  }
-
-  setSweeping(on) {
-    if (this.phase === PHASE.SLIDE && this.shot && !this.shot.isAI) {
-      this.shot.sweeping = !!on && this.shot.sweepStamina > 0.02;
-    }
-  }
-
-  /** Deliver the stone. For humans, speed is the gauge speed with a little hand wobble. */
-  deliver(override) {
-    const shot = { ...(this.shot ?? {}) };
-    if (override) Object.assign(shot, override);
-    const nominal = speedFromWeight(shot.weightF);
-    const wobble = this.rng.signed() * this.variance;
-    const speed = nominal * (1 + wobble);
-    const stone = createStone({
-      id: `s${++this.stoneSeq}`,
-      team: shot.team,
-      x: 0,
-      y: RELEASE_Y,
-      vx: Math.sin(shot.angle) * speed,
-      vy: Math.cos(shot.angle) * speed,
-      spin: shot.spin,
-    });
-    stone.throwIndex = this.throwIndex;
-    stone.endNumber = this.endNumber;
+  deliver() {
+    if (this.phase !== 'aim') return;
+    let x = Math.max(- (SHEET.halfWidth - 0.4), Math.min(SHEET.halfWidth - 0.4, this.shot.x));
+    const err = (this.rng() - 0.5) * PHYS.releaseVariance;
+    const speed = speedFromWeight(this.shot.weight);
+    const stone = createStone(this.nextId++, this.currentTeam, x, SHEET.releaseY, 0, speed, this.shot.spin);
+    // apply release error to speed (angle‑free)
+    stone.vy += err;
     this.stones.push(stone);
-    this.paths[stone.id] = [{ x: stone.x, y: stone.y, t: 0 }];
-
-    // The ghost line is what the dialled weight should do on nominal ice with no broom:
-    // the release wobble and the real ice stay hidden until the stone shows them.
-    const probe = createStone({
-      id: '__ghost__',
-      team: stone.team,
-      x: stone.x,
-      y: stone.y,
-      vx: Math.sin(shot.angle) * nominal,
-      vy: Math.cos(shot.angle) * nominal,
-      spin: shot.spin,
-    });
-    const predicted = traceStone(probe, this.stones, this.ice, { sweep: 0 });
-    this.shot = {
-      ...shot,
-      stoneId: stone.id,
-      nominalSpeed: nominal,
-      speed,
-      wobble,
-      predicted,
-      ghost: predicted,
-      ghostAt: 0,
-      sweepStamina: shot.sweepStamina ?? PHYS.sweepStamina,
-      sweepLevel: 0,
-      sweeping: false,
-      t: 0,
-      trailAcc: 0,
-      pathAcc: 0,
-      aiPlan: shot.aiPlan ?? null,
-      released: true,
-    };
-    this.phase = PHASE.SLIDE;
-    this.events.push({ type: 'release', stone, speed });
+    this.phase = 'slide';
+    this.sweeping = false;
   }
 
-  currentStone() {
-    if (!this.shot?.stoneId) return null;
-    return this.stones.find((s) => s.id === this.shot.stoneId) ?? null;
-  }
-
-  // ---------- per-step update ----------
-
-  update(dt) {
-    this.updateAmbient(dt);
-    if (this.phase === PHASE.AI_THINKING) {
-      this.aiTimer -= dt;
-      if (this.aiTimer <= 0) this.aiDeliver();
-      return;
+  step(dt, sweepHeld) {
+    if (this.phase !== 'slide') return;
+    if (sweepHeld && this.stamina > 0) {
+      this.sweeping = true;
+      this.stamina = Math.max(0, this.stamina - dt / PHYS.sweepStamina);
+    } else {
+      this.sweeping = false;
+      this.stamina = Math.min(1, this.stamina + dt * PHYS.sweepRecover);
     }
-    if (this.phase !== PHASE.SLIDE || !this.shot) return;
-    const shot = this.shot;
-    const stone = this.currentStone();
-    if (!stone) {
-      this.finishSlide();
-      return;
-    }
-    shot.t += dt;
-
-    // --- the broom ---
-    if (shot.isAI && shot.aiPlan) this.thinkAiSweep(dt);
-    let target = shot.sweeping && shot.sweepStamina > 0 ? 1 : 0;
-    if (target > shot.sweepLevel) shot.sweepLevel = Math.min(1, shot.sweepLevel + dt / PHYS.sweepRampUp);
-    else shot.sweepLevel = Math.max(0, shot.sweepLevel - dt / PHYS.sweepRampDown);
-    if (shot.sweepLevel > 0.02) {
-      shot.sweepStamina = Math.max(0, shot.sweepStamina - dt * shot.sweepLevel);
-      if (shot.sweepStamina <= 0) shot.sweeping = false;
-    } else if (!shot.sweeping) {
-      shot.sweepStamina = Math.min(PHYS.sweepStamina, shot.sweepStamina + dt * PHYS.sweepRecover);
-    }
-
-    // --- the ice ---
-    const ev = stepStones(this.stones, dt, this.ice, (s) => (s.id === stone.id ? shot.sweepLevel : 0));
-    for (const e of ev) {
-      this.events.push(e);
-      if (e.type === 'out' && e.stone === stone) shot.out = true;
-    }
-
-    // --- records for the renderer ---
-    shot.pathAcc += dt;
-    if (shot.pathAcc > 0.06) {
-      shot.pathAcc = 0;
-      (this.paths[stone.id] ??= []).push({ x: stone.x, y: stone.y, t: shot.t });
-    }
-    shot.trailAcc += dt;
-    if (shot.sweepLevel > 0.12 && shot.trailAcc > 0.045) {
-      shot.trailAcc = 0;
-      this.addTrailPoint(stone, shot.sweepLevel);
-    }
-    if (shot.isAI && shot.t > shot.ghostAt + 0.12) {
-      // the AI reads its own stone live so it knows when to chase it with the broom
-      shot.ghostAt = shot.t;
-      shot.ghost = traceStone(stone, this.stones, this.ice, { sweep: 0 });
-    }
-    if (!anyMoving(this.stones)) this.finishSlide();
-  }
-
-  /** Housekeeping that runs in every phase: old brush marks fade, departed stones clear. */
-  updateAmbient(dt) {
-    const now = performance_now();
-    this.clock = (this.clock ?? 0) + dt;
-    if (this.removed.length) this.removed = this.removed.filter((r) => now - r.at < 1.5);
-    while (this.trails.length && this.trails[0].closed && now - this.trails[0].born > 26) this.trails.shift();
-  }
-
-  addTrailPoint(stone, strength) {
-    let trail = this.trails[this.trails.length - 1];
-    if (!trail || trail.team !== stone.team || trail.stoneId !== stone.id || trail.closed) {
-      trail = { team: stone.team, stoneId: stone.id, points: [], born: performance_now(), closed: false };
-      this.trails.push(trail);
-    }
-    const last = trail.points[trail.points.length - 1];
-    if (!last || Math.hypot(last.x - stone.x, last.y - stone.y) > 0.05) {
-      trail.points.push({ x: stone.x, y: stone.y, s: strength });
-    }
-  }
-
-  thinkAiSweep(dt) {
-    const shot = this.shot;
-    const plan = shot.aiPlan;
-    if (!plan || !plan.draw) return;
-    shot.aiSweepCheck = (shot.aiSweepCheck ?? 0) - dt;
-    if (shot.aiSweepCheck > 0) return;
-    shot.aiSweepCheck = 0.14;
-    const stone = this.currentStone();
-    if (!stone || shot.sweepStamina < 0.08) {
-      shot.sweeping = false;
-      return;
-    }
-    const ghost = shot.ghost;
-    if (!ghost) return;
-    // If the release came out light, the house AI hurries its own stone home.
-    const stopY = ghost.hit ? ghost.hit.y : ghost.stop.y;
-    shot.sweeping = stopY < plan.targetY - 0.1 && !ghost.out;
-  }
-
-  aiDeliver() {
-    const plan = chooseAiShot(this, this.turn);
-    this.shot = {
-      team: this.turn,
-      angle: plan.angle,
-      weightF: plan.weightF,
-      spin: plan.spin,
-      isAI: true,
-      sweeping: false,
-      sweepLevel: 0,
-      sweepStamina: PHYS.sweepStamina,
-      aiPlan: plan,
-      t: 0,
-    };
-    this.deliver({});
-  }
-
-  // ---------- after the stones stop ----------
-
-  finishSlide() {
-    const shot = this.shot;
-    const stone = this.currentStone();
-    const delivered = stone;
-
-    // Hog rule and back line: anything that did not finish in play leaves the sheet.
-    const leaving = [];
-    for (const s of this.stones) {
-      if (s.out) {
-        leaving.push({ stone: s, reason: 'out' });
-      } else if (s.maxY - SHEET.stoneRadius <= FAR_HOG) {
-        s.hogged = true;
-        leaving.push({ stone: s, reason: 'hogged' });
+    for (const s of this.stones) s.sweeping = false;
+    const activeStone = this.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
+    if (activeStone) activeStone.sweeping = this.sweeping;
+    stepWorld(this.stones, dt, this.ice, this.sweeping ? 1 : 0);
+    const moving = this.stones.some(s => s.moving);
+    if (!moving) {
+      removeDead(this.stones);
+      this.throwIndex++;
+      if (this.throwIndex >= RULES.stonesPerTeam * 2) {
+        this.finishEnd();
+      } else {
+        this.currentTeam = this.throwIndex % 2 === 0 ? other(this.hammer) : this.hammer;
+        this.phase = 'aim';
+        this.stamina = 1;
+        this.shot = { x: 0, weight: 0.46, spin: 1 };
+        const teamName = TEAMS[this.currentTeam].name;
+        this.message = `End ${this.endNumber} · ${teamName} to throw`;
       }
     }
-    for (const l of leaving) {
-      this.removed.push({ ...l, at: performance_now() });
-      this.events.push({ type: l.reason, stone: l.stone });
-    }
-    if (leaving.length) this.stones = this.stones.filter((s) => !leaving.some((l) => l.stone === s));
-
-    // close the brush trail
-    const trail = this.trails[this.trails.length - 1];
-    if (trail) trail.closed = true;
-
-    const result = {
-      team: shot.team,
-      stoneId: delivered?.id ?? shot.stoneId,
-      hogged: leaving.some((l) => l.stone === delivered && l.reason === 'hogged'),
-      out: leaving.some((l) => l.stone === delivered && l.reason === 'out'),
-      stop: delivered && this.stones.includes(delivered) ? { x: delivered.x, y: delivered.y } : null,
-      weightBand: weightBandOf(shot.weightF),
-      wobble: shot.wobble ?? 0,
-      wasAI: shot.isAI,
-    };
-    this.lastShot = result;
-    this.shot = null;
-
-    if (this.inDrawOff) {
-      this.resolveDrawOffThrow(result);
-      return;
-    }
-    if (this.mode === 'practice') {
-      this.practiceCount++;
-      this.turn = 'red';
-      this.beginAim();
-      return;
-    }
-
-    this.throwIndex++;
-    if (this.throwIndex >= STONES_PER_END) {
-      this.scoreEnd();
-      return;
-    }
-    this.turn = this.other(this.turn);
-    this.nextThrow();
   }
 
-  resolveDrawOffThrow(result) {
-    const d = result.stop ? distanceToTee(result.stop.x, result.stop.y) : Infinity;
-    this.drawOff[result.team] = { distance: d, stop: result.stop, hogged: result.hogged, out: result.out };
-    if (result.team === 'red') {
-      this.turn = 'gold';
-      this.nextThrow();
-      return;
+  finishEnd() {
+    const res = this.scoreHouse();
+    const team = res.team;
+    const points = res.points;
+    const blank = res.blank;
+    // record scores
+    if (team) {
+      this.scores[team].push(points);
+      this.scores[other(team)].push(0);
+    } else {
+      this.scores.red.push(0);
+      this.scores.gold.push(0);
     }
-    // both thrown: closest to the button takes the hammer
-    const r = this.drawOff.red.distance;
-    const g = this.drawOff.gold.distance;
-    this.drawOff.winner = g < r - 0.005 ? 'gold' : 'red';
-    this.hammer = this.drawOff.winner;
-    this.drawOff.done = true;
-    this.phase = PHASE.END_SUMMARY;
-    this.endResult = {
-      drawOff: true,
-      winner: this.drawOff.winner,
-      red: this.drawOff.red,
-      gold: this.drawOff.gold,
-    };
-  }
-
-  scoreEnd() {
-    const house = evaluateHouse(this.stones);
-    this.scores.red.push(house.team === 'red' ? house.points : 0);
-    this.scores.gold.push(house.team === 'gold' ? house.points : 0);
-    const before = this.hammer;
-    this.hammer = hammerAfterEnd(this.hammer, house.team, house.points);
-    this.endResult = {
-      endNumber: this.endNumber,
-      team: house.team,
-      points: house.points,
-      house,
-      hammerBefore: before,
-      hammerAfter: this.hammer,
-      totals: { red: this.total('red'), gold: this.total('gold') },
-    };
-    this.history.push(this.endResult);
-    this.phase = PHASE.END_SUMMARY;
-  }
-
-  /** Called by the UI when the end summary is dismissed. */
-  continueAfterEnd() {
-    if (this.endResult?.drawOff) {
-      this.startEnd(1);
-      return;
+    // hammer update
+    if (!blank) this.hammer = other(team);
+    this.lastEnd = { points, team, blank, endNumber: this.endNumber };
+    this.phase = 'endOver';
+    if (blank) {
+      this.message = `End ${this.endNumber} · blank end, hammer holds`;
+    } else {
+      const teamName = TEAMS[team].name;
+      this.message = `End ${this.endNumber} · ${teamName} scores ${points}`;
     }
-    const tied = this.total('red') === this.total('gold');
-    if (this.endNumber >= this.ends && !tied) {
-      this.matchResult = {
-        winner: this.total('red') > this.total('gold') ? 'red' : 'gold',
-        red: this.total('red'),
-        gold: this.total('gold'),
-        ends: this.endNumber,
-      };
-      this.phase = PHASE.MATCH_OVER;
-      return;
+  }
+
+  nextEnd() {
+    if (this.phase !== 'endOver') return;
+    const extraUsed = Math.max(0, this.endNumber - RULES.ends);
+    if (this.endNumber >= RULES.ends) {
+      const totRed = this.total('red');
+      const totGold = this.total('gold');
+      if (totRed === totGold && extraUsed < RULES.maxExtraEnds) {
+        this.endNumber++;
+        this.beginEnd();
+        return;
+      }
+      this.phase = 'complete';
+      if (totRed > totGold) this.winner = 'red';
+      else if (totGold > totRed) this.winner = 'gold';
+      else this.winner = null;
+      const winName = this.winner ? TEAMS[this.winner].name : 'Tie';
+      const winScore = Math.max(totRed, totGold);
+      const loseScore = Math.min(totRed, totGold);
+      this.message = `${winName} wins ${winScore}–${loseScore}`;
+    } else {
+      this.endNumber++;
+      this.beginEnd();
     }
-    this.startEnd(this.endNumber + 1);
   }
 
-  // ---------- readouts for the HUD ----------
+  total(team) { return this.scores[team].reduce((a, b) => a + b, 0); }
 
-  /** What the house looks like right now, plus what the current stone would leave. */
-  houseState() {
-    return evaluateHouse(this.stones);
+  houseStones() {
+    const far = SHEET.farTee;
+    const maxDist = SHEET.ring12 + SHEET.stoneRadius;
+    return this.stones.filter(s => s.live &&
+      Math.hypot(s.x, s.y - far) <= maxDist)
+      .sort((a, b) => {
+        const da = Math.hypot(a.x, a.y - far);
+        const db = Math.hypot(b.x, b.y - far);
+        return da - db;
+      });
   }
 
-  hammerTeam() {
-    return this.hammer;
+  scoreHouse() {
+    const house = this.houseStones();
+    if (house.length === 0) {
+      return { team: null, points: 0, blank: true };
+    }
+    const far = SHEET.farTee;
+    let redBest = Infinity;
+    let goldBest = Infinity;
+    for (const s of house) {
+      const d = Math.hypot(s.x, s.y - far);
+      if (s.team === 'red') redBest = Math.min(redBest, d);
+      else goldBest = Math.min(goldBest, d);
+    }
+    if (Math.abs(redBest - goldBest) < 1e-4) {
+      return { team: null, points: 0, blank: true };
+    }
+    const scoringTeam = redBest < goldBest ? 'red' : 'gold';
+    const oppDist = scoringTeam === 'red' ? goldBest : redBest;
+    let points = 0;
+    for (const s of house) {
+      if (s.team !== scoringTeam) continue;
+      if (Math.hypot(s.x, s.y - far) < oppDist - 1e-9) points++;
+    }
+    if (points === 0) return { team: null, points: 0, blank: true };
+    return { team: scoringTeam, points, blank: false };
   }
 
-  isExtraEnd() {
-    return this.endNumber > this.ends;
+  // AI utilities
+  static chooseAiShot(match) {
+    const xs = [-1.4, -1.05, -0.7, -0.35, 0, 0.35, 0.7, 1.05, 1.4];
+    const ws = [0.42, 0.48, 0.55, 0.70, 0.80, 0.88];
+    const spins = [1, -1];
+    const diff = DIFFICULTY[match.difficulty];
+    let bestScore = -Infinity;
+    let best = null;
+    for (const x of xs) {
+      for (const w of ws) {
+        for (const spin of spins) {
+          const shot = { x, spin, speed: speedFromWeight(w), sweep: 0 };
+          const pred = traceShot(match.stones, shot, match.ice, { team: match.currentTeam });
+          // evaluate
+          const far = SHEET.farTee;
+          let score = 0;
+          let aiHasShot = false;
+          for (const s of pred.final) {
+            const d = Math.hypot(s.x, s.y - far);
+            if (d > SHEET.ring12) continue;
+            const contrib = 1 + 0.35 / (0.35 + d);
+            if (s.team === match.currentTeam) {
+              score += contrib;
+              if (s.id === 'trace') aiHasShot = true;
+            } else {
+              score -= contrib;
+            }
+          }
+          if (aiHasShot) score += 0.15;
+          if (score > bestScore) {
+            bestScore = score;
+            best = { x, weight: w, spin };
+          }
+        }
+      }
+    }
+    // apply difficulty errors (angleError in degrees → metres approx)
+    const angleErrMetres = diff.angleError * 0.49;
+    best.x += (match.rng() - 0.5) * 2 * angleErrMetres;
+    best.weight += (match.rng() - 0.5) * 2 * diff.weightError;
+    // clamp
+    best.x = Math.max(-1.5, Math.min(1.5, best.x));
+    best.weight = Math.max(0.05, Math.min(1, best.weight));
+    return best;
   }
 
-  /** How many ends the scoreboard should show as columns. */
-  scoreColumns() {
-    const played = Math.max(this.scores.red.length, this.scores.gold.length, 1);
-    const extra = Math.max(0, played - this.ends);
-    return { regulation: this.ends, extra };
+  static aiTakeShot(match) {
+    match.shot = Match.chooseAiShot(match);
+    match.deliver();
   }
 }
-
-function performance_now() {
-  return typeof performance !== 'undefined' ? performance.now() / 1000 : Date.now() / 1000;
-}
+export function chooseAiShot(match) { return Match.chooseAiShot(match); }
+export function aiTakeShot(match) { Match.aiTakeShot(match); }
