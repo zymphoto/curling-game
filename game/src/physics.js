@@ -82,25 +82,24 @@ export function stepWorld(stones, dt, ice, sweep) {
     for (let j = i + 1; j < stones.length; j++) {
       const b = stones[j];
       if (!b.live) continue;
-      if (!a.moving && !b.moving) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
       const minDist = 2 * SHEET.stoneRadius;
       if (dist < minDist && dist > 0) {
-        // separate
-        const overlap = minDist - dist;
         const nx = dx / dist;
         const ny = dy / dist;
-        a.x -= nx * overlap / 2;
-        a.y -= ny * overlap / 2;
-        b.x += nx * overlap / 2;
-        b.y += ny * overlap / 2;
         // relative velocity
         const rvx = b.vx - a.vx;
         const rvy = b.vy - a.vy;
         const relNorm = rvx * nx + rvy * ny;
-        if (relNorm > 0) continue; // moving apart
+        if (relNorm > 0) continue; // moving apart: no impulse and no separation nudge
+        // separate only stones that are approaching or resting in contact
+        const overlap = minDist - dist;
+        a.x -= nx * overlap / 2;
+        a.y -= ny * overlap / 2;
+        b.x += nx * overlap / 2;
+        b.y += ny * overlap / 2;
         if (-relNorm > maxImpact) maxImpact = -relNorm;
         const e = PHYS.restitution;
         const jImpulse = -(1 + e) * relNorm / 2; // equal mass
@@ -150,7 +149,7 @@ export function removeDead(stones) {
 export function traceShot(stones, shot, ice, opts = {}) {
   const maxSec = opts.maxSeconds || 22;
   const dt = PHYS.dt;
-  const clones = stones.filter(s => s.live).map(s => ({
+  let clones = stones.filter(s => s.live).map(s => ({
     ...s,
     sweeping: false,
     crossedHog: s.crossedHog ?? (s.y - SHEET.stoneRadius > SHEET.farHog),
@@ -164,6 +163,7 @@ export function traceShot(stones, shot, ice, opts = {}) {
   while (time < maxSec) {
     stepWorld(clones, dt, ice, shot.sweep);
     removeDead(clones);
+    clones = clones.filter(s => s.live);
     time += dt;
     if (stone.live && time >= nextSample) {
       path.push({ x: stone.x, y: stone.y, t: time });

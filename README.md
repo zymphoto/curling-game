@@ -6,9 +6,9 @@
 
 [![reward](https://make.fun/badge/best-curling-game-20261228-2125/zymphoto/curling-game/reward.svg)](https://make.fun/bounty/best-curling-game-20261228-2125?utm_source=github&utm_medium=readme&utm_campaign=best-curling-game-20261228-2125)
 
-Curling under the northern lights: four ends, eight stones a side, a hammer to defend and a broom that decides every draw. Plain canvas 2D and ES modules - no libraries, no build step, no network.
+Curling under the northern lights: four ends, eight stones a side, a hammer to defend and a broom that decides every draw. Plain canvas 2D and ES modules — no libraries, no build step, no network.
 
-![Aurora Bonspiel - a draw sweeping into the house](screenshots/1-cover.jpg)
+![Aurora Bonspiel — a draw sweeping into the house](screenshots/1-cover.jpg)
 
 ## Play
 
@@ -25,20 +25,20 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Input | Action |
 | --- | --- |
 | Mouse move | Aim: horizontal position sets the line, height sets the weight |
-| Click | Release the stone |
-| Enter | Release the stone during a human aiming turn |
+| Click | Deliver the stone during a human aiming turn |
+| Enter | Deliver the stone during a human aiming turn |
 | Left / Right, Up / Down | Fine-tune line and weight from the keyboard |
 | Q / E | Curl left / curl right |
-| Hold Space (or the mouse button) | Sweep while the stone slides - it carries further and curls less, and drains the stamina bar |
+| Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
 | G | Toggle the aim guide (predicted path) |
 | F | Fast-forward the slide |
-| M | Mute |
+| M | Mute / unmute |
 | Esc | Pause and resume |
-| Enter / Space | Advance an end card or the final card |
+| Enter / Space | Continue from an end card or the final card |
 
 ## Rules
 
-- Four ends, eight stones per team, alternate delivery, the team without the hammer throws first.
+- Four ends, eight stones per team, alternating delivery, the team without the hammer throws first.
 - A stone has to come to rest past the far hog line and inside the side boards; anything short of the hog line, off the side or past the back line is removed from play.
 - Only stones inside the 12-foot ring (or biting it) score. The team with the stone closest to the button scores one point for every stone it has closer than the opponent's best; if the two closest stones are tied, or nothing scores, the end is blank and the hammer stays put.
 - The hammer passes to the team that did not score. A tie after four ends goes to extra ends, up to four.
@@ -72,4 +72,4 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 ## License
 
-MIT - see [LICENSE](LICENSE).
+MIT — see [LICENSE](LICENSE).

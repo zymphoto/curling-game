@@ -159,8 +159,8 @@ function updateHud() {
   switch (match.phase) {
     case 'aim': hint = mode === 'ai' && match.currentTeam === 'gold' ? 'Halloway is lining up the shot…' : 'Move the mouse to aim · click or Enter to deliver · Q/E curl'; break;
     case 'slide': hint = 'Hold Space or the mouse button to sweep'; break;
-    case 'endOver':
-    case 'complete': hint = 'Press Enter to continue'; break;
+    case 'endOver': hint = 'Press Enter or Space to continue'; break;
+    case 'complete': hint = 'Press Enter or Space to return to the title'; break;
     default: hint = '';
   }
   if (hudCache.hint !== hint) { $('#hint').textContent = hint; hudCache.hint = hint; }
@@ -186,7 +186,14 @@ function updateEndCard() {
   title.textContent = le.blank ? `${label} · blank end` : `${label} · ${TEAMS[le.team].name} scores ${le.points}`;
   const totalRed = match.total('red');
   const totalGold = match.total('gold');
-  const next = le.endNumber >= RULES.ends && totalRed === totalGold ? 'Extra end next' : `Hammer: ${TEAMS[match.hammer].name}`;
+  const extraUsed = Math.max(0, le.endNumber - RULES.ends);
+  let next;
+  if (le.endNumber >= RULES.ends) {
+    if (totalRed === totalGold) next = extraUsed < RULES.maxExtraEnds ? 'Extra end next' : 'All square after extra ends';
+    else next = 'Match decided';
+  } else {
+    next = `Hammer: ${TEAMS[match.hammer].name}`;
+  }
   body.textContent = `Frostwick ${totalRed} – ${totalGold} Halloway · ${next}`;
 }
 
@@ -340,8 +347,8 @@ function bindInput() {
       document.querySelectorAll('.diff').forEach(b => b.classList.toggle('active', b===btn));
     });
   });
-  $('#start-ai').addEventListener('click', () => startMatch('ai', difficulty));
-  $('#start-two').addEventListener('click', () => startMatch('two', difficulty));
+  $('#start-ai').addEventListener('click', () => { sfx.resume(); startMatch('ai', difficulty); });
+  $('#start-two').addEventListener('click', () => { sfx.resume(); startMatch('two', difficulty); });
   $('#end-next').addEventListener('click', () => {
     if (!match || match.phase !== 'endOver') return;
     match.nextEnd();
@@ -351,7 +358,7 @@ function bindInput() {
     if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   });
   $('#final-again').addEventListener('click', () => { clearTransient(); showOverlay('title'); });
-  $('#pause-resume').addEventListener('click', () => { paused = false; showOverlay('none'); });
+  $('#pause-resume').addEventListener('click', () => { sfx.resume(); paused = false; showOverlay('none'); });
   $('#pause-menu').addEventListener('click', () => { paused = false; clearTransient(); showOverlay('title'); });
 }
 function update(dt) {
@@ -364,6 +371,7 @@ function update(dt) {
         aiDelay = 0;
         aiTakeShot(match);
         trail = [{ x: match.shot.x, y: SHEET.releaseY }];
+        if (sfx.unlocked) sfx.resume();
         sfx.release();
       }
     } else {
@@ -383,7 +391,7 @@ function update(dt) {
     }
     // record trail
     if (match.stones.length) {
-      const stone = match.stones[match.stones.length - 1];
+      const stone = match.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
       if (stone && stone.moving) {
         const now = performance.now();
         if (now - trailClock > 40) {
@@ -423,9 +431,9 @@ function applyDemo(name) {
     case 'aim': {
       match.scores = { red: [1, 0], gold: [0, 2] };
       match.endNumber = 3;
-      match.hammer = 'red';
+      match.hammer = 'gold';
       match.currentTeam = 'red';
-      match.throwIndex = 6;
+      match.throwIndex = 4;
       match.phase = 'aim';
       match.stones = [
         createStone(101, 'red', 0.25, 28.15, 0, 0, 1),
@@ -444,7 +452,7 @@ function applyDemo(name) {
       match.endNumber = 2;
       match.hammer = 'gold';
       match.currentTeam = 'red';
-      match.throwIndex = 3;
+      match.throwIndex = 2;
       match.phase = 'aim';
       match.stones = [
         createStone(201, 'gold', 0.15, 28.4, 0, 0, 1),
@@ -455,7 +463,8 @@ function applyDemo(name) {
       match.deliver();
       for (let i = 0; i < 1200 && match.phase === 'slide'; i++) {
         match.step(PHYS.dt, true);
-        const s = match.stones[match.stones.length - 1];
+        const s = match.stones.find(t => t.id === 203);
+        if (!s) break;
         trail.push({ x: s.x, y: s.y });
         if (s.y > 24.2) break;
       }

@@ -12,6 +12,7 @@ export function makeRng(seed) {
 }
 
 function other(team) { return team === 'red' ? 'gold' : 'red'; }
+function endLabel(n) { return n > RULES.ends ? `Extra end ${n - RULES.ends}` : `End ${n}`; }
 
 export class Match {
   constructor({ seed, difficulty = 'provincial', mode = 'ai' } = {}) {
@@ -67,7 +68,7 @@ export class Match {
     this.shot = { x: 0, weight: 0.46, spin: 1 };
     this.lastEnd = null;
     const teamName = TEAMS[this.currentTeam].name;
-    this.message = `End ${this.endNumber} · ${teamName} to throw`;
+    this.message = `${endLabel(this.endNumber)} · ${teamName} to throw`;
   }
 
   deliver() {
@@ -107,6 +108,7 @@ export class Match {
     const moving = this.stones.some(s => s.moving);
     if (!moving) {
       removeDead(this.stones);
+      this.stones = this.stones.filter(s => s.live);
       this.throwIndex++;
       if (this.throwIndex >= RULES.stonesPerTeam * 2) {
         this.finishEnd();
@@ -118,7 +120,7 @@ export class Match {
         this.lastImpact = 0;
         this.shot = { x: 0, weight: 0.46, spin: 1 };
         const teamName = TEAMS[this.currentTeam].name;
-        this.message = `End ${this.endNumber} · ${teamName} to throw`;
+        this.message = `${endLabel(this.endNumber)} · ${teamName} to throw`;
       }
     }
   }
@@ -137,14 +139,14 @@ export class Match {
       this.scores.gold.push(0);
     }
     // hammer update
-    if (!blank) this.hammer = other(team);
+    if (team) this.hammer = other(team);
     this.lastEnd = { points, team, blank, endNumber: this.endNumber };
     this.phase = 'endOver';
     if (blank) {
-      this.message = `End ${this.endNumber} · blank end, hammer holds`;
+      this.message = `${endLabel(this.endNumber)} · blank end, hammer holds`;
     } else {
       const teamName = TEAMS[team].name;
-      this.message = `End ${this.endNumber} · ${teamName} scores ${points}`;
+      this.message = `${endLabel(this.endNumber)} · ${teamName} scores ${points}`;
     }
   }
 
