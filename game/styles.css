@@ -279,6 +279,7 @@ button.primary:hover, button.primary:focus-visible {
 .difficulty { display: flex; gap: 0.5rem; }
 .diff { background: transparent; box-shadow: inset 0 0 0 1px rgba(143, 169, 189, 0.4); font-size: 0.85rem; }
 .diff.active { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.diff.active:hover, .diff.active:focus-visible { color: #04121b; } /* dark label on the light hover fill, like every other button */
 .hammer { font-size: 0.55rem; letter-spacing: 0.08em; color: var(--accent); }
 button { font-size: 0.95rem; }
 button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }

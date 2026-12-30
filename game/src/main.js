@@ -18,6 +18,7 @@ let muted = false;
 let paused = false;
 let viewingHouse = false; // the end card's View house action hides the card so the settled rings can be inspected
 let sweepHeld = false;
+let spaceDown = false; // Space physically held, kept across a turn boundary so a held Space sweeps the next delivery
 let mouseSweep = false;
 let fast = false;
 let keyFast = false; // F held
@@ -37,6 +38,7 @@ let demoHold = false;
 let touchAiming = false;
 let touchPointerId = null;
 let sweepPointerId = null;
+let sweepPointerMouse = false; // the broom holder is the mouse, so a second touch finger may still grab it
 let aiPlan = null;
 let coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
@@ -127,6 +129,7 @@ const sfx = {
 const OVERLAY_IDS = { title: 'title-screen', end: 'end-card', final: 'final-card', pause: 'pause-screen' };
 const HUD_IDS = ['rink', 'scoreboard', 'gauge', 'banner', 'hint', 'touch-controls'];
 function showOverlay(name) {
+  if (name !== 'none') viewingHouse = false; // any dialog (pause, end, final, title) closes a house view
   Object.values(OVERLAY_IDS).forEach(id => {
     const el = $(id);
     if (el) el.hidden = true;
@@ -273,7 +276,8 @@ function updateHud() {
     hudCache.curlOff = curlOff;
   }
   // the sweep footer only applies while the player can sweep; hide it (keeping its space) during Halloway's turn
-  const footHide = !humanTurn();
+  const humanControls = isPlaying() && (match.phase === 'aim' || match.phase === 'slide') && (mode === 'two' || match.currentTeam === 'red');
+  const footHide = !humanControls; // shown while the player can sweep (own aim and slide), hidden during Halloway's turn
   if (hudCache.footHide !== footHide) {
     const foot = document.querySelector('.gauge-foot');
     if (foot) foot.style.visibility = footHide ? 'hidden' : '';
@@ -370,7 +374,7 @@ function clearTransient() {
   touchPointerId = null;
   sweepPointerId = null;
   aiPlan = null;
-  sweepHeld = false;
+  sweepHeld = false; spaceDown = false;
   mouseSweep = false;
   keyFast = false; btnFast = false; fast = false;
   preview = null;
@@ -426,7 +430,7 @@ function deliver() {
     trailClock = 0;
     preview = null;
     lastImpactPlayed = 0;
-    trail = [{ x: match.shot.x, y: SHEET.releaseY }];
+    trail = [{ x: Math.max(-1.6, Math.min(1.6, match.shot.x)), y: SHEET.releaseY }]; // same clamp as Match.deliver
     sfx.release();
   }
 }
@@ -467,7 +471,7 @@ function bindInput() {
   });
   canvas.addEventListener('pointerdown', (e) => {
     // a second finger is allowed while your own stone slides, so Fast and the broom can be held together
-    if (e.pointerType === 'mouse' ? e.button !== 0 : (!e.isPrimary && !(isPlaying() && match.phase === 'slide' && sweepPointerId === null && (mode === 'two' || match.currentTeam === 'red')))) return;
+    if (e.pointerType === 'mouse' ? e.button !== 0 : (!e.isPrimary && !(isPlaying() && match.phase === 'slide' && (sweepPointerId === null || sweepPointerMouse) && (mode === 'two' || match.currentTeam === 'red')))) return;
     sfx.resume();
     if (demoHold) { demoHold = false; return; }
     if (viewingHouse) { viewingHouse = false; showOverlay('end'); return; } // a click or tap on the ice brings the card back
@@ -480,6 +484,7 @@ function bindInput() {
         deliver();
         mouseSweep = true; // keeping the button down keeps the broom going
         sweepPointerId = e.pointerId;
+        sweepPointerMouse = true;
         capture(e);
       } else {
         touchAiming = true;
@@ -490,6 +495,7 @@ function bindInput() {
     } else if (isPlaying() && match.phase === 'slide' && (mode === 'two' || match.currentTeam === 'red')) {
       mouseSweep = true;
       sweepPointerId = e.pointerId;
+      sweepPointerMouse = e.pointerType === 'mouse';
       capture(e); // keep the broom with this pointer even if it slides off the canvas
     }
   });
@@ -501,11 +507,11 @@ function bindInput() {
       if (humanTurn() && insideCanvas(e)) { aimFrom(e); deliver(); } // deliver from the lift point, not the last move
     }
     // only the pointer that holds the broom can let go of it
-    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
+    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; sweepPointerMouse = false; }
   });
   canvas.addEventListener('pointercancel', (e) => {
     if (e.pointerId === touchPointerId) { touchAiming = false; touchPointerId = null; }
-    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
+    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; sweepPointerMouse = false; }
   });
   window.addEventListener('pointerup', (e) => {
     if (e.pointerId === touchPointerId) {
@@ -518,7 +524,7 @@ function bindInput() {
   });
   // losing focus or hiding the tab puts a live match on the pause menu, so no shot is delivered unseen
   const leaveTable = () => {
-    sweepHeld = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
+    sweepHeld = false; spaceDown = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
     if (isPlaying() && !demoHold && !viewingHouse) { paused = true; showOverlay('pause'); } // a held demo still or a house view is not a live match
   };
   window.addEventListener('blur', leaveTable);
@@ -533,7 +539,7 @@ function bindInput() {
       if (onControl && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) e.preventDefault();
       return;
     }
-    if (viewingHouse) {
+    if (viewingHouse && overlay === 'none') {
       // any key brings the end card back over the settled house
       viewingHouse = false;
       showOverlay('end');
@@ -556,7 +562,7 @@ function bindInput() {
           e.preventDefault();
           $('#' + (lastMode === 'two' ? 'start-two' : 'start-ai')).click();
         } else {
-          if (isPlaying() && (match.phase === 'slide' || humanTurn())) sweepHeld = true; // held from the aim, the broom is already down at release
+          if (isPlaying()) { spaceDown = true; sweepHeld = true; } // held from the aim, the broom is already down at release; spaceDown survives an AI slide
           e.preventDefault();
         }
         break;
@@ -568,13 +574,13 @@ function bindInput() {
       case 'KeyQ': if (humanTurn()) { match.shot.spin = -1; lastMouse.keys = true; } break;
       case 'KeyE': if (humanTurn()) { match.shot.spin = 1; lastMouse.keys = true; } break;
       case 'KeyG': if (isPlaying()) { guide = !guide; preview = null; previewKey = ''; } break;
-      case 'KeyF': if (isPlaying() && match.phase === 'slide') { keyFast = true; syncFast(); } break;
+      case 'KeyF': if (isPlaying()) { keyFast = true; syncFast(); } break; // armed from the aim too, so holding F from the release fast-forwards the slide
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); break; }
         if (overlay === 'none' || overlay === 'pause') {
           paused = overlay === 'none';
-          sweepHeld = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false;
+          sweepHeld = false; spaceDown = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false;
           touchAiming = false; touchPointerId = null; sfx.sweep(false);
           if (!paused) aiDelay = 0;
           showOverlay(paused ? 'pause' : 'none');
@@ -592,7 +598,7 @@ function bindInput() {
   });
   window.addEventListener('keyup', (e) => {
     switch (e.code) {
-      case 'Space': sweepHeld = false; break;
+      case 'Space': spaceDown = false; sweepHeld = false; break;
       case 'KeyF': keyFast = false; syncFast(); break;
     }
   });
@@ -639,7 +645,7 @@ function bindInput() {
     e.currentTarget.blur(); // same: Space after a keyboard press must sweep, not press Pause again
     if (overlay !== 'none') return;
     paused = true;
-    sweepHeld = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null;
+    sweepHeld = false; spaceDown = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null;
     sfx.sweep(false);
     showOverlay('pause');
   });
@@ -704,7 +710,7 @@ function update(dt) {
     const stepTime = dt * (fast ? 4 : 1);
     accum = Math.min(accum + stepTime, PHYS.dt * (fast ? 32 : 8));
     const canSweep = mode === 'two' || match.currentTeam === 'red';
-    const holdingSweep = (sweepHeld || mouseSweep) && canSweep;
+    const holdingSweep = (sweepHeld || spaceDown || mouseSweep) && canSweep;
     let sweptThisFrame = false;
     let frameImpact = 0;
     while (accum >= PHYS.dt) {

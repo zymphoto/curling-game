@@ -30,7 +30,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Left / Right, Up / Down | Fine-tune line and weight from the keyboard: 8 cm of line and 0.02 of weight per press, or 1 cm and 0.005 with Shift held |
 | Q / E | Curl left / curl right |
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
-| Touch | Drag to aim, lift to deliver, hold to sweep; on-screen buttons switch curl, hold Fast to speed a slide up, and pause |
+| Touch | Drag to aim, lift to deliver, and hold the ice to sweep. Tap Curl to switch curl direction, hold Fast to speed up the slide, or tap Pause |
 | G | Toggle the aim guide (predicted path) |
 | F (hold) | Fast-forward the slide; the camera keeps pace with the stone |
 | M (or Mute sound in the pause menu) | Mute / unmute |
