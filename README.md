@@ -18,7 +18,7 @@ The game is the `game/` folder: static files only. It loads ES modules, so serve
 node serve.ts          # http://localhost:8080  (needs Node 22.18 or newer: built-in type stripping, no flags or package.json)
 ```
 
-Any static server works too, for example `python3 -m http.server 8080` inside `game/`. Then open the page in a modern browser and pick a difficulty and a mode: one player against the AI (Frostwick is you, Halloway is the AI) or two players on one keyboard and mouse. Desktop Chrome above 720 px wide shows the full layout (1280x800 is the reference size for the screenshots); narrower windows and phones get the compact layout with on-screen touch buttons, and the HUD follows a pointer change mid-session.
+Any static server works too, for example `python3 -m http.server 8080` inside `game/`. Then open the page in a modern browser and pick a difficulty and a mode: one player against the AI (Frostwick is you, Halloway is the AI) or two players on one keyboard and mouse. Desktop Chrome above 720 px wide shows the full layout (1280x800 is the reference size for the screenshots) and narrower windows get the compact layout; on-screen touch buttons (Curl, Fast, Pause) appear on touch devices at any width, and the HUD follows a pointer change mid-session.
 
 ## Controls
 
@@ -32,12 +32,12 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
 | Touch | Drag to aim, lift to deliver, and hold the ice to sweep. Tap Curl to switch curl direction, hold Fast to speed up the slide, or tap Pause |
 | G | Toggle the aim guide (predicted path) |
-| F (hold) | Fast-forward the slide; the camera keeps pace with the stone |
+| F (hold) | Fast-forward the slide while a stone is sliding; the camera keeps pace with the stone |
 | M (or Mute sound in the pause menu) | Mute / unmute |
 | Esc | Pause and resume; also continues from an end card and returns to the title from the final card |
 | Enter / Space | Continue from an end card; return to the title from the final card; resume from the pause menu (Enter also delivers, and Space is the sweep key) |
 
-On the end card, View house hides the card so you can look at the settled rings; a click on the ice or any key brings the card back. On short landscape screens the small "Guide: no sweep" label beside the guide is left out so it does not sit on the rings; the traced line and its end marker still show.
+On the end card, View house hides the card so you can look at the settled rings; a click on the ice or any key brings the card back. On short landscape screens (560 px tall or less) the small "Guide: no sweep" label beside the guide is left out so it does not sit on the rings; the traced line and its end marker still show.
 The broom only bites while the delivered stone is still moving faster than about 1.8 m/s, and it bites at full strength once the stone is above about 6.8 m/s; sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
 ## Rules
 

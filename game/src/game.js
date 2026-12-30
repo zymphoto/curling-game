@@ -126,6 +126,15 @@ export class Match {
     this.stepImpact = impact;
     const moving = this.stones.some(s => s.moving);
     if (!moving) {
+      // why the delivered stone left play, read before removeDead drops it, so the banner can say so
+      const gone = this.stones.find(s => s.id === this.deliveredId && s.live && !s.moving);
+      let retired = '';
+      if (gone) {
+        const r = SHEET.stoneRadius;
+        if (Math.abs(gone.x) + r > SHEET.halfWidth) retired = 'out at the side';
+        else if (!gone.crossedHog && gone.y - r <= SHEET.farHog) retired = 'short of the hog';
+        else if (gone.y - r > SHEET.farBack) retired = 'through the back';
+      }
       removeDead(this.stones);
       this.stones = this.stones.filter(s => s.live);
       this.throwIndex++;
@@ -140,7 +149,7 @@ export class Match {
         this.deliveredId = null;
         this.shot = { x: 0, weight: 0.46, spin: 1 };
         const teamName = TEAMS[this.currentTeam].name;
-        this.message = `${endLabel(this.endNumber)} · ${teamName} to throw`;
+        this.message = `${endLabel(this.endNumber)} · ${teamName} to throw` + (retired ? ` · ${TEAMS[other(this.currentTeam)].name}'s stone ${retired}` : '');
       }
     }
   }

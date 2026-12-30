@@ -38,7 +38,6 @@ let demoHold = false;
 let touchAiming = false;
 let touchPointerId = null;
 let sweepPointerId = null;
-let sweepPointerMouse = false; // the broom holder is the mouse, so a second touch finger may still grab it
 let aiPlan = null;
 let coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
@@ -218,7 +217,7 @@ function updateHud() {
   }
   if (hudCache.message !== match.message) { $('#banner').textContent = match.message; hudCache.message = match.message; }
   // the gauge belongs to a throw: behind an end card or the final card it reads blank instead of the last shot
-  const liveThrow = match.phase === 'aim' || match.phase === 'slide';
+  const liveThrow = isPlaying() && (match.phase === 'aim' || match.phase === 'slide'); // paused or behind a dialog the gauge reads blank
   const weight = liveThrow ? (match.shot?.weight ?? 0) : 0;
   const band = liveThrow ? weightBandOf(weight).name : '—';
   if (hudCache.band !== band) { $('#weight-band').textContent = band; hudCache.band = band; }
@@ -245,7 +244,7 @@ function updateHud() {
   const curlTxt = match.shot && match.shot.spin < 0 ? 'Curl ↺' : 'Curl ↻';
   if (hudCache.curlTxt !== curlTxt) {
     const btn = $('#touch-curl');
-    if (btn) { btn.textContent = curlTxt; btn.setAttribute('aria-label', `Switch curl direction (now ${curlTxt})`); }
+    if (btn) { btn.textContent = curlTxt; btn.setAttribute('aria-label', match.shot && match.shot.spin < 0 ? 'Switch curl direction, currently curling left' : 'Switch curl direction, currently curling right'); }
     const chip = $('#curl-chip');
     if (chip) chip.textContent = curlTxt;
     hudCache.curlTxt = curlTxt;
@@ -360,6 +359,7 @@ function updateFinalCard() {
 }
 function queryParams() { return new URLSearchParams(location.search); }
 let querySeedUsed = false;
+const warnedSeeds = new Set();
 // ?seed= picks the seed of the first match the player starts (the title backdrop reuses it without spending it);
 // matches started after that get a fresh seed, so "Play again" never replays the same game.
 function seedFromQuery(consume = true) {
@@ -370,7 +370,7 @@ function seedFromQuery(consume = true) {
       if (consume) querySeedUsed = true;
       return n;
     }
-    if (consume) console.warn(`Ignoring non-numeric seed "${raw}"`);
+    if (!warnedSeeds.has(raw)) { warnedSeeds.add(raw); console.warn(`Ignoring non-numeric seed "${raw}"`); }
   }
   return (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
 }
@@ -487,7 +487,7 @@ function bindInput() {
   });
   canvas.addEventListener('pointerdown', (e) => {
     // a second finger is allowed while your own stone slides, so Fast and the broom can be held together
-    if (e.pointerType === 'mouse' ? e.button !== 0 : (!e.isPrimary && !(isPlaying() && match.phase === 'slide' && (sweepPointerId === null || sweepPointerMouse) && (mode === 'two' || match.currentTeam === 'red')))) return;
+    if (e.pointerType === 'mouse' ? e.button !== 0 : (!e.isPrimary && !(isPlaying() && match.phase === 'slide' && sweepPointerId === null && (mode === 'two' || match.currentTeam === 'red')))) return;
     sfx.resume();
     if (demoHold) { demoHold = false; return; }
     if (viewingHouse) { viewingHouse = false; showOverlay('end'); return; } // a click or tap on the ice brings the card back
@@ -498,9 +498,7 @@ function bindInput() {
         if (lastMouse.x !== e.clientX || lastMouse.y !== e.clientY || lastMouse.turn !== turnKey()) aimFrom(e);
         lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey(); lastMouse.cam = camKey(); lastMouse.keys = false;
         deliver();
-        mouseSweep = true; // keeping the button down keeps the broom going
-        sweepPointerId = e.pointerId;
-        sweepPointerMouse = true;
+        mouseSweep = true; // keeping the button down keeps the broom going; the mouse has its own flag, so a touch finger does not take it away
         capture(e);
       } else {
         touchAiming = true;
@@ -509,9 +507,8 @@ function bindInput() {
         capture(e);
       }
     } else if (isPlaying() && match.phase === 'slide' && (mode === 'two' || match.currentTeam === 'red')) {
-      mouseSweep = true;
-      sweepPointerId = e.pointerId;
-      sweepPointerMouse = e.pointerType === 'mouse';
+      if (e.pointerType === 'mouse') mouseSweep = true;
+      else sweepPointerId = e.pointerId; // mouse and touch hold the broom independently
       capture(e); // keep the broom with this pointer even if it slides off the canvas
     }
   });
@@ -523,11 +520,13 @@ function bindInput() {
       if (humanTurn() && insideCanvas(e)) { aimFrom(e); deliver(); } // deliver from the lift point, not the last move
     }
     // only the pointer that holds the broom can let go of it
-    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; sweepPointerMouse = false; }
+    if (e.pointerType === 'mouse') mouseSweep = false;
+    if (e.pointerId === sweepPointerId) sweepPointerId = null;
   });
   canvas.addEventListener('pointercancel', (e) => {
     if (e.pointerId === touchPointerId) { touchAiming = false; touchPointerId = null; }
-    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; sweepPointerMouse = false; }
+    if (e.pointerType === 'mouse') mouseSweep = false;
+    if (e.pointerId === sweepPointerId) sweepPointerId = null;
   });
   window.addEventListener('pointerup', (e) => {
     if (e.pointerId === touchPointerId) {
@@ -536,7 +535,8 @@ function bindInput() {
       touchAiming = false;
       touchPointerId = null;
     }
-    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; sweepPointerMouse = false; }
+    if (e.pointerType === 'mouse') mouseSweep = false;
+    if (e.pointerId === sweepPointerId) sweepPointerId = null;
   });
   // losing focus or hiding the tab puts a live match on the pause menu, so no shot is delivered unseen
   const leaveTable = () => {
@@ -724,7 +724,7 @@ function update(dt) {
     const stepTime = dt * (fast ? 4 : 1);
     accum = Math.min(accum + stepTime, PHYS.dt * (fast ? 32 : 8));
     const canSweep = mode === 'two' || match.currentTeam === 'red';
-    const holdingSweep = (sweepHeld || spaceDown || mouseSweep) && canSweep;
+    const holdingSweep = (sweepHeld || spaceDown || mouseSweep || sweepPointerId !== null) && canSweep;
     let sweptThisFrame = false;
     let frameImpact = 0;
     while (accum >= PHYS.dt) {
@@ -852,10 +852,10 @@ function applyDemo(name) {
       match.currentTeam = 'red';
       match.deliveredId = null;
       match.stones = [
-        createStone(201, 'red', 0.35, 28.15, 0, 0, 1),
-        createStone(202, 'gold', -0.4, 28.05, 0, 0, -1),
-        createStone(203, 'red', 0.95, 29.05, 0, 0, 1),
-        createStone(204, 'gold', -1.0, 27.55, 0, 0, -1)
+        createStone(201, 'red', 0.35, 28.15, 0, 0, 1), // 0.40 m from the button
+        createStone(202, 'gold', 0.1, 27.75, 0, 0, -1), // 0.60 m
+        createStone(203, 'red', -0.5, 28.6, 0, 0, 1), // 0.56 m: Frostwick's second counter
+        createStone(204, 'gold', -1.0, 27.55, 0, 0, -1) // 1.27 m
       ];
       match.stones.forEach(s => { s.moving = false; s.live = true; s.spin = 0; });
       match.nextId = 205;

@@ -404,13 +404,13 @@ export class Renderer {
     // a shot that ends behind the hint pill or the touch bar leaves only the chevron in view, so name the outcome there
     const bar = this.touchReserve();
     const floor = this.h - 6 - bar - 34 - this.hintExtra(); // the hint pill sits along the bottom edge above the touch bar and can wrap
-    if (last.y > floor) {
+    if (last.y > floor && floor > 43) { // below that the canvas is too short to hold the pill above the chevron
       // the outcome comes from where the traced stone really ends, not from the screen position (which also
       // moves while the camera eases); the screen position only decides where the pill goes
       const endPt = preview.path[preview.path.length - 1];
       // eligibility uses the trailing edge (y - r must be past the hog line), not the centre
       const pastHog = endPt.y - SHEET.stoneRadius >= SHEET.farHog;
-      const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius >= SHEET.halfWidth - 0.02; // any exit over the side board, at the back or further up
+      const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius > SHEET.halfWidth; // the same boundary removeDead uses: only a stone past the side board is out
       const text = stays
         ? (pastHog && endPt.y < SHEET.farHog + 1.5 + SHEET.stoneRadius ? 'Just past the hog' : 'Ends in play')
         : (sideOut ? 'Out at the side' : (pastHog ? 'Through the house' : 'Short of hog'));
@@ -422,7 +422,7 @@ export class Renderer {
       const pillW = ctx.measureText(text).width + 20;
       const pillH = 20;
       const px = clamp(last.x - pillW / 2, 6, Math.max(6, this.w - pillW - 6));
-      const py = Math.max(6, floor - 37); // just below the release chevron, whose tip sits at floor - 38 (it spans floor - 45 to floor - 38); never above the top edge
+      const py = Math.max(6, floor - 37); // above the release chevron: the chevron spans h - 6 - bar - hintExtra() - 45 .. - 38, and floor - 17 (the pill bottom) clears its top by 6 px
       ctx.fillStyle = 'rgba(4,18,27,0.78)';
       ctx.beginPath();
       if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
