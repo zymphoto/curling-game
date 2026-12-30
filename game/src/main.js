@@ -23,7 +23,7 @@ let mouseSweep = false;
 let fast = false;
 let keyFast = false; // F held
 let btnFast = false; // the Fast button held
-const syncFast = () => { fast = keyFast || btnFast; }; // either source keeps fast on until it lets go
+const syncFast = () => { fast = isPlaying() && match.phase === 'slide' && (keyFast || btnFast); }; // F held or the Fast button only speeds up a slide
 let syncAimToMouse = null; // set by bindInput; re-aims the mouse line while the aim camera is still easing
 let preview = null;
 let previewKey = '';
@@ -70,6 +70,11 @@ const sfx = {
   tone(freq, dur = 0.2, type = 'sine', gain = 0.2) {
     this.ensure();
     if (!this.ctx) return;
+    if (this.ctx.state === 'suspended') {
+      // resume() is async: queue the tone so the first delivery after unlocking is not swallowed
+      this.ctx.resume().then(() => { if (this.ctx && this.ctx.state === 'running') this.tone(freq, dur, type, gain); }).catch(() => {});
+      return;
+    }
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.frequency.value = freq;
@@ -171,24 +176,26 @@ function applyPointerHints() {
   const keys = document.querySelector('.keys');
   if (keys) keys.textContent = coarsePointer ? TOUCH_LEGEND : KEY_LEGEND;
   const pauseKeys = $('#pause-keys');
-  if (pauseKeys) pauseKeys.textContent = coarsePointer ? 'Tap Back to the rink to resume · Sound button mutes or unmutes' : PAUSE_LEGEND;
+  if (pauseKeys) pauseKeys.textContent = coarsePointer ? 'Tap Back to the rink to resume · Tap Mute sound or Unmute sound to change audio' : PAUSE_LEGEND;
   const foot = document.querySelector('.gauge-foot');
   if (foot) foot.textContent = coarsePointer ? 'Touch and hold the ice to sweep' : 'Hold Space to sweep';
   hudCache.hint = undefined; // the hint text depends on the pointer type
   hudCache.hideTouch = undefined; // updateHud owns the touch bar's visibility
 }
+const hudEls = {}; // cached lookups: updateHud runs every frame
+const hudEl = (id) => hudEls[id] || (hudEls[id] = document.getElementById(id));
 function updateHud() {
   if (!match) return;
   const redTotal = match.total('red');
   const goldTotal = match.total('gold');
   if (hudCache.redTotal !== redTotal) { $('#total-red').textContent = redTotal; hudCache.redTotal = redTotal; }
   if (hudCache.goldTotal !== goldTotal) { $('#total-gold').textContent = goldTotal; hudCache.goldTotal = goldTotal; }
-  const hammerRed = $('#hammer-red');
-  const hammerGold = $('#hammer-gold');
+  const hammerRed = hudEl('hammer-red');
+  const hammerGold = hudEl('hammer-gold');
   const isRedHammer = match.hammer === 'red';
   if (hudCache.hammerRed !== isRedHammer) { hammerRed.hidden = !isRedHammer; hammerGold.hidden = isRedHammer; hudCache.hammerRed = isRedHammer; }
   // ends list (includes the current extra end before it has been scored)
-  const endsEl = $('#ends');
+  const endsEl = hudEl('ends');
   const maxEnd = Math.max(RULES.ends, match.endNumber, match.scores.red.length);
   const endKey = [maxEnd, match.endNumber, match.phase === 'complete' ? 'done' : 'live', match.scores.red.join(','), match.scores.gold.join(',')].join('|');
   if (hudCache.endKey !== endKey) {
@@ -406,6 +413,15 @@ function showTitle() {
   showOverlay('title');
 }
 function isPlaying() { return !!match && !paused && overlay === 'none'; }
+// Leaving the pause menu restores whatever sat underneath: the end card or the final card when the end is
+// already over (the pause can be opened from View house), otherwise the live table.
+function resumeFromPause() {
+  paused = false;
+  aiDelay = 0;
+  if (match && match.phase === 'endOver') { updateHud(); showOverlay('end'); }
+  else if (match && match.phase === 'complete') { updateFinalCard(); showOverlay('final'); }
+  else showOverlay('none');
+}
 function humanTurn() {
   return isPlaying() && match.phase === 'aim' && (mode === 'two' || match.currentTeam === 'red');
 }
@@ -520,7 +536,7 @@ function bindInput() {
       touchAiming = false;
       touchPointerId = null;
     }
-    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
+    if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; sweepPointerMouse = false; }
   });
   // losing focus or hiding the tab puts a live match on the pause menu, so no shot is delivered unseen
   const leaveTable = () => {
@@ -553,9 +569,7 @@ function bindInput() {
           advanceOverlay();
           e.preventDefault();
         } else if (overlay === 'pause') {
-          paused = false;
-          aiDelay = 0; // the AI gives the resumed player the same short beat before its delivery
-          showOverlay('none');
+          resumeFromPause(); // the AI gives the resumed player the same short beat before its delivery
           e.preventDefault();
         } else if (overlay === 'title') {
           // the focused title button already takes Space natively; this covers the case where focus has moved away
@@ -582,8 +596,7 @@ function bindInput() {
           paused = overlay === 'none';
           sweepHeld = false; spaceDown = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false;
           touchAiming = false; touchPointerId = null; sfx.sweep(false);
-          if (!paused) aiDelay = 0;
-          showOverlay(paused ? 'pause' : 'none');
+          if (paused) showOverlay('pause'); else resumeFromPause();
         }
         break;
       case 'Enter':
@@ -591,7 +604,7 @@ function bindInput() {
         if (onControl) break; // a focused button handles its own Enter activation
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); }
         else if (overlay === 'title') { e.preventDefault(); $('#' + (lastMode === 'two' ? 'start-two' : 'start-ai')).click(); }
-        else if (overlay === 'pause') { paused = false; aiDelay = 0; showOverlay('none'); e.preventDefault(); }
+        else if (overlay === 'pause') { resumeFromPause(); e.preventDefault(); }
         else if (humanTurn()) deliver();
         break;
     }
@@ -630,7 +643,7 @@ function bindInput() {
     showOverlay('none');
     updateHud();
   });
-  $('#pause-resume').addEventListener('click', () => { sfx.resume(); paused = false; aiDelay = 0; showOverlay('none'); });
+  $('#pause-resume').addEventListener('click', () => { sfx.resume(); resumeFromPause(); });
   $('#pause-mute').addEventListener('click', () => { muted = !muted; sfx.resume(); applyMute(); });
   $('#pause-menu').addEventListener('click', () => { showTitle(); });
   // on-screen touch buttons: curl direction and pause
@@ -672,6 +685,7 @@ function bindInput() {
 }
 function update(dt) {
   if (!match) return;
+  syncFast(); // a held F (or Fast button) arms the slide that starts while it is still down
   if (match.phase === 'aim') {
     if (mode === 'ai' && match.currentTeam === 'gold') {
       aiDelay += dt;
@@ -746,7 +760,7 @@ function update(dt) {
       accum = 0;
       trail = [];
       sfx.sweep(false);
-      keyFast = false; btnFast = false; fast = false; sweepHeld = false; mouseSweep = false; sweepPointerId = null;
+      btnFast = false; syncFast(); sweepHeld = false; mouseSweep = false; sweepPointerId = null; // keyFast stays: holding F carries into the next slide
     }
     if (match.phase === 'endOver') { updateEndCard(); showOverlay('end'); }
   }
@@ -835,6 +849,16 @@ function applyDemo(name) {
       match.endNumber = 4;
       match.phase = 'complete';
       match.throwIndex = RULES.stonesPerTeam * 2 - 1; // the posed state is the last delivery of the match
+      match.currentTeam = 'red';
+      match.deliveredId = null;
+      match.stones = [
+        createStone(201, 'red', 0.35, 28.15, 0, 0, 1),
+        createStone(202, 'gold', -0.4, 28.05, 0, 0, -1),
+        createStone(203, 'red', 0.95, 29.05, 0, 0, 1),
+        createStone(204, 'gold', -1.0, 27.55, 0, 0, -1)
+      ];
+      match.stones.forEach(s => { s.moving = false; s.live = true; s.spin = 0; });
+      match.nextId = 205;
       match.winner = 'red';
       match.message = 'Frostwick wins 5–2';
       updateHud();

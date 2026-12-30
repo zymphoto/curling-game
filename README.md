@@ -18,7 +18,7 @@ The game is the `game/` folder: static files only. It loads ES modules, so serve
 node serve.ts          # http://localhost:8080  (needs Node 22.18 or newer: built-in type stripping, no flags or package.json)
 ```
 
-Any static server works too, for example `python3 -m http.server 8080` inside `game/`. Then open the page in a modern browser and pick a difficulty and a mode: one player against the AI (Frostwick is you, Halloway is the AI) or two players on one keyboard and mouse. Desktop Chrome at 1280x800 or larger shows the full layout; phones and tablets get a compact layout with on-screen touch buttons, and the HUD follows a pointer change mid-session.
+Any static server works too, for example `python3 -m http.server 8080` inside `game/`. Then open the page in a modern browser and pick a difficulty and a mode: one player against the AI (Frostwick is you, Halloway is the AI) or two players on one keyboard and mouse. Desktop Chrome above 720 px wide shows the full layout (1280x800 is the reference size for the screenshots); narrower windows and phones get the compact layout with on-screen touch buttons, and the HUD follows a pointer change mid-session.
 
 ## Controls
 

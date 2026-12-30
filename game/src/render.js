@@ -22,7 +22,7 @@ export class Renderer {
     const sheetHalf = SHEET.halfWidth + 0.35;
     const short = this.h <= 560;
     const topPad = short ? 96 : 0;
-    const botPad = Math.max(short ? 36 : 0, bar > 0 ? bar + 6 : 0);
+    const botPad = Math.max(short ? 36 : 0, bar > 0 ? bar + 6 : 0, this.hintReserve() + 12);
     const fitScale = short ? Math.max(12, (this.h - topPad - botPad) / 8.2) : this.h * 0.8 / 8.2;
     this.cam.scale = Math.min(fitScale, clearW / (sheetHalf * 2));
     this.cam.y = 22.8;
@@ -83,6 +83,18 @@ export class Renderer {
     const rect = el.getBoundingClientRect();
     return rect.height ? this.h - rect.top + 10 : 0;
   }
+  // Height of the hint pill over the bottom of the canvas; the camera keeps the hog line and the guards above it.
+  hintReserve() {
+    const el = typeof document !== 'undefined' ? document.getElementById('hint') : null;
+    if (!el || !el.getBoundingClientRect) return 0;
+    const key = this.w + '|' + this.h + '|' + el.textContent + '|' + (el.hidden ? '~' : '');
+    if (this.hintHKey !== key) {
+      this.hintHKey = key;
+      const rect = el.getBoundingClientRect();
+      this.hintH = el.hidden || !rect.height ? 0 : Math.min(rect.height, 60);
+    }
+    return this.hintH;
+  }
   // The hint pill can wrap to two lines on a narrow desktop window; the release chevron (tip at h - 44) is lifted
   // by whatever the hint covers. The measurement is cached on the hint text and the canvas size.
   hintExtra() {
@@ -108,7 +120,7 @@ export class Renderer {
     const short = this.h <= 560;
     const bar = this.touchReserve();
     const topPad = short ? 96 : 0;
-    const botPad = Math.max(short ? 36 : 0, bar > 0 ? bar + 6 : 0);
+    const botPad = Math.max(short ? 36 : 0, bar > 0 ? bar + 6 : 0, this.hintReserve() + 12);
     const fitScale = short ? Math.max(12, (this.h - topPad - botPad) / 8.2) : this.h * 0.8 / 8.2;
     const houseScale = Math.min(fitScale, clearW / (sheetHalf * 2));
     const slideScale = Math.min(this.h * 0.8 / 10.5, clearW * 0.92 / (sheetHalf * 2));
@@ -391,7 +403,7 @@ export class Renderer {
     ctx.stroke();
     // a shot that ends behind the hint pill or the touch bar leaves only the chevron in view, so name the outcome there
     const bar = this.touchReserve();
-    const floor = this.h - 6 - bar - 34; // the hint pill sits along the bottom edge above the touch bar
+    const floor = this.h - 6 - bar - 34 - this.hintExtra(); // the hint pill sits along the bottom edge above the touch bar and can wrap
     if (last.y > floor) {
       // the outcome comes from where the traced stone really ends, not from the screen position (which also
       // moves while the camera eases); the screen position only decides where the pill goes
