@@ -31,6 +31,7 @@
       <div class="chip" id="ice-chip">Ice · True</div>
       <div class="chip" id="mute-chip" hidden>Muted</div>
       <div class="chip" id="stone-chip">Stone 1/8</div>
+      <div class="chip" id="curl-chip">Curl ↻</div>
       <div class="stamina"><div class="stamina-fill" id="stamina-fill"></div></div>
       <div class="gauge-foot">Hold Space to sweep</div>
     </aside>
@@ -39,9 +40,9 @@
       <button id="touch-curl" type="button" aria-label="Switch curl direction">Curl ↻</button>
       <button id="touch-pause" type="button" aria-label="Pause the game">Pause</button>
     </div>
-    <section id="title-screen" class="overlay">
-      <h1>Aurora Bonspiel</h1>
-      <p class="tagline">Under the aurora, sweep to carry the stone farther and tame its curl.</p>
+    <section id="title-screen" class="overlay" role="dialog" aria-modal="true" aria-labelledby="title-heading">
+      <h1 id="title-heading">Aurora Bonspiel</h1>
+      <p class="tagline">Curling under the aurora. Sweep to carry the stone farther and tame its curl.</p>
       <div class="difficulty" id="difficulty">
         <button class="diff" data-difficulty="club" aria-pressed="false">Club Night</button>
         <button class="diff active" data-difficulty="provincial" aria-pressed="true">Provincial</button>
@@ -49,21 +50,21 @@
       </div>
       <button id="start-ai" class="primary">Play against AI</button>
       <button id="start-two">Two players</button>
-      <p class="keys">Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune · Q/E curl · G guide · F fast-forward · M mute/unmute · Esc pause</p>
+      <p class="keys">Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune · Q/E curl · G guide · F (hold) fast-forward · M mute/unmute · Esc pause</p>
     </section>
-    <section id="end-card" class="overlay card" hidden>
+    <section id="end-card" class="overlay card" role="dialog" aria-modal="true" aria-labelledby="end-title" hidden>
       <h2 id="end-title"></h2>
       <p id="end-body"></p>
       <button id="end-next" class="primary">Continue</button>
     </section>
-    <section id="final-card" class="overlay card" hidden>
+    <section id="final-card" class="overlay card" role="dialog" aria-modal="true" aria-labelledby="final-title" hidden>
       <h2 id="final-title"></h2>
       <p id="final-score"></p>
       <div id="final-ends" class="ends-table"></div>
       <button id="final-again" class="primary">Back to the title</button>
     </section>
-    <section id="pause-screen" class="overlay card" hidden>
-      <h2>Paused</h2>
+    <section id="pause-screen" class="overlay card" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+      <h2 id="pause-title">Paused</h2>
       <button id="pause-resume" class="primary">Back to the rink</button>
       <button id="pause-menu">Main menu</button>
     </section>

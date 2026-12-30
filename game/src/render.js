@@ -9,6 +9,7 @@ export class Renderer {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.cam = { y: 6.2, scale: 60 };
+    this.lastPhase = '';
     this.time = 0;
     this.stars = null;
     this.resize();
@@ -47,7 +48,7 @@ export class Renderer {
     // The gauge sits on the right, so the sheet only gets the width the gauge leaves free.
     // The sheet is centred on the canvas, so it needs that clearance on both sides.
     const narrow = this.w < 720;
-    const gauge = narrow ? this.gaugeReserve() : this.w <= 900 ? 200 : 244;
+    const gauge = this.gaugeReserve();
     const clearW = Math.max(narrow ? 100 : this.w * 0.35, this.w - 2 * gauge);
     const sheetHalf = SHEET.halfWidth + 0.35; // the sheet plus its boards
     const houseScale = Math.min(this.h * 0.8 / 8.2, clearW / (sheetHalf * 2));
@@ -56,7 +57,7 @@ export class Renderer {
     let ts;
     if (match.phase === 'slide') {
       // Follow the delivered stone; if it leaves play, follow the fastest stone still moving.
-      const delivered = match.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
+      const delivered = match.stones.find(s => s.id === match.deliveredId) || null;
       let stone = delivered && delivered.live && delivered.moving ? delivered : null;
       if (!stone) {
         const movers = match.stones.filter(s => s.live && s.moving);
@@ -70,6 +71,14 @@ export class Renderer {
     } else {
       ty = this.cam.y;
       ts = this.cam.scale;
+    }
+    // the first frame of a delivery jumps straight to the release view, so the stone never slides out of frame
+    const enteringSlide = match.phase === 'slide' && this.lastPhase !== 'slide';
+    this.lastPhase = match.phase;
+    if (enteringSlide) {
+      this.cam.y = ty;
+      this.cam.scale = ts;
+      return;
     }
     const k = Math.min(1, dt * 4.5);
     this.cam.y += (ty - this.cam.y) * k;
@@ -87,7 +96,7 @@ export class Renderer {
     this.drawTrail(trail);
     if (preview && match.phase === 'aim') this.drawGuide(preview, match);
     this.drawStones(match.stones);
-    if (preview && match.phase === 'aim') this.drawGuideLabel(preview, match);
+    if (preview && preview.path && preview.path.length >= 2 && match.phase === 'aim') this.drawGuideLabel(match);
     if (sweep && sweep.active) this.drawSweep(match, sweep);
     this.drawVignette();
     ctx.restore();
@@ -324,35 +333,37 @@ export class Renderer {
     ctx.restore();
   }
   // The traced line is the unswept path, so say so right where it ends (drawn above the stones).
-  drawGuideLabel(preview, match) {
-    if (!preview || !preview.path || preview.path.length < 2) return;
+  drawGuideLabel(match) {
+    // The traced line is the unswept path, so a fixed legend says so without covering the house or the stones.
     const team = TEAMS[match.currentTeam] || TEAMS.red;
     const ctx = this.ctx;
-    const last = this.toScreen(preview.path[preview.path.length - 1].x, preview.path[preview.path.length - 1].y);
-    const r = SHEET.stoneRadius * this.cam.scale;
+    const narrow = this.w < 720;
+    const text = 'Guide: no sweep';
     ctx.save();
     ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    const text = 'No sweep';
     const tw = ctx.measureText(text).width;
-    const pillW = tw + 12;
-    const pillH = 18;
-    // sit beside the resting stone, not on top of it; flip side or centre when the edge is near
-    const rightEdge = (this.w < 720 ? this.w - this.gaugeReserve() : this.w) - 8;
-    let px = last.x + r + 10;
-    if (px + pillW > rightEdge) px = last.x - r - 10 - pillW;
-    if (px < 8) px = clamp(last.x - pillW / 2, 8, Math.max(8, rightEdge - pillW));
-    // stay clear of the scoreboard and banner at the top and the hint or touch bar at the bottom
-    const py = clamp(last.y - pillH / 2, 84, Math.max(84, this.h - 84));
-    // a dark pill keeps the label readable over the rings and the stones
-    ctx.fillStyle = 'rgba(4,18,27,0.82)';
+    const sw = 16; // a short dashed sample of the guide line
+    const pillW = sw + tw + 22;
+    const pillH = 20;
+    const px = narrow ? 10 : 14;
+    const py = narrow ? 104 : 96; // clear of the scoreboard and the banner above
+    ctx.fillStyle = 'rgba(4,18,27,0.72)';
     ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 9);
+    if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
     else ctx.rect(px, py, pillW, pillH);
     ctx.fill();
+    ctx.strokeStyle = team.light;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(px + 8, py + pillH / 2);
+    ctx.lineTo(px + 8 + sw, py + pillH / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
     ctx.fillStyle = team.light;
-    ctx.fillText(text, px + 6, py + pillH / 2 + 0.5);
+    ctx.fillText(text, px + sw + 14, py + pillH / 2 + 0.5);
     ctx.restore();
   }
 
@@ -398,14 +409,9 @@ export class Renderer {
   }
 
   drawSweep(match, sweep) {
-    // The glow belongs to the delivered stone; if it has left play, to the fastest stone still moving.
-    const delivered = match.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
-    let stone = delivered && delivered.live && delivered.moving ? delivered : null;
-    if (!stone) {
-      const movers = match.stones.filter(s => s.live && s.moving);
-      if (!movers.length) return;
-      stone = movers.reduce((a, b) => (Math.hypot(a.vx, a.vy) >= Math.hypot(b.vx, b.vy) ? a : b));
-    }
+    // The glow belongs to the delivered stone only; once it leaves play, the glow is gone.
+    const stone = match.stones.find(s => s.id === match.deliveredId);
+    if (!stone || !stone.live || !stone.moving) return;
     const p = this.toScreen(stone.x, stone.y);
     const r = SHEET.stoneRadius * this.cam.scale;
     const ctx = this.ctx;

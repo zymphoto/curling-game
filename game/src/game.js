@@ -239,7 +239,7 @@ export class Match {
   static aiCandidates() {
     // seven lines, eight weights (guards through big takeouts), both curls
     const xs = [-1.2, -0.8, -0.4, 0, 0.4, 0.8, 1.2];
-    const ws = [0.24, 0.32, 0.42, 0.48, 0.55, 0.70, 0.80, 0.88];
+    const ws = [0.28, 0.34, 0.42, 0.48, 0.55, 0.70, 0.80, 0.88];
     const out = [];
     for (const x of xs) {
       for (const w of ws) {
@@ -295,7 +295,7 @@ export class Match {
     const angleErrMetres = diff.angleError * 0.49;
     shot.x += (match.rng() - 0.5) * 2 * angleErrMetres;
     shot.weight += (match.rng() - 0.5) * 2 * diff.weightError;
-    shot.x = Math.max(-1.5, Math.min(1.5, shot.x));
+    shot.x = Math.max(-1.6, Math.min(1.6, shot.x));
     shot.weight = Math.max(0.05, Math.min(1, shot.weight));
     return shot;
   }

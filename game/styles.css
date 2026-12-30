@@ -156,6 +156,8 @@ html, body {
   width: 12px;
   background: var(--muted);
   margin: 0 auto 12px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px rgba(233, 243, 250, 0.22);
 }
 
 .gauge-fill {
@@ -164,6 +166,7 @@ html, body {
   width: 100%;
   background: var(--accent);
   height: 50%;
+  border-radius: 0 0 6px 6px;
 }
 
 .gauge-bands {
@@ -311,7 +314,7 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
   .gauge-meta { display: none; }
   .chip { font-size: 0.62rem; }
   .gauge-foot { display: none; }
-  #hint { width: 92vw; text-align: center; font-size: 0.78rem; }
+  #hint { width: 92vw; text-align: center; font-size: 0.78rem; white-space: normal; line-height: 1.3; }
   .banner { top: 4.5rem; font-size: 0.75rem; }
   .overlay { padding: 1.1rem; }
   .overlay h1 { font-size: 2rem; }
@@ -322,4 +325,18 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
   .ends-table { max-width: 94vw; overflow-x: auto; }
   .ends-table th, .ends-table td { padding: 0.18rem 0.32rem; font-size: 0.78rem; }
   .ends-table td.team { padding-right: 0.45rem; }
+}
+
+/* short landscape screens (a phone on its side): shrink the gauge and let an overlay scroll instead of clipping */
+@media (max-height: 560px) {
+  #gauge { gap: 0.25rem; padding: 0.4rem 0.5rem; }
+  .gauge-track { height: 110px; margin-bottom: 6px; }
+  .gauge-foot { display: none; }
+  .banner { top: 3.3rem; }
+  #hint { bottom: 0.4rem; }
+  .overlay { justify-content: flex-start; overflow-y: auto; padding: 0.9rem 1rem; gap: 0.55rem; }
+  .overlay h1 { font-size: 2rem; }
+  .overlay h2 { font-size: 1.5rem; }
+  .tagline { font-size: 0.95rem; }
+  .keys { font-size: 0.7rem; }
 }

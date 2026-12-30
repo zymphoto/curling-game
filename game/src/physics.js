@@ -22,9 +22,10 @@ function retire(s) {
   s.vy = 0;
 }
 
+// The side lines are the boards: a stone whose outer edge reaches one has hit it and is out at once.
 function isInPlay(s) {
   const r = SHEET.stoneRadius;
-  return Math.abs(s.x) + r <= SHEET.halfWidth && s.y - r <= SHEET.farBack;
+  return Math.abs(s.x) + r <= SHEET.halfWidth && s.y - r <= SHEET.farBack && s.y + r >= SHEET.boardsBottom;
 }
 
 function applyBounds(stones) {
@@ -110,7 +111,7 @@ export function stepWorld(stones, dt, ice, sweep) {
           a.vy -= impY;
           b.vx += impX;
           b.vy += impY;
-          // tangential friction damping
+          // tangential friction: equal and opposite on the two stones, so momentum is conserved
           const tx = -ny;
           const ty = nx;
           const relTan = rvx * tx + rvy * ty;

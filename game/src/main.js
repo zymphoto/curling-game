@@ -30,7 +30,6 @@ let touchAiming = false;
 let touchPointerId = null;
 let sweepPointerId = null;
 let aiPlan = null;
-let previewTime = 0;
 let coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
 const sfx = {
@@ -133,16 +132,15 @@ function showOverlay(name) {
 }
 
 let hudCache = {};
-const KEY_LEGEND = 'Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune · Q/E curl · G guide · F fast-forward · M mute/unmute · Esc pause';
+const KEY_LEGEND = 'Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune · Q/E curl · G guide · F (hold) fast-forward · M mute/unmute · Esc pause';
 const TOUCH_LEGEND = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl and pause';
 function applyPointerHints() {
   const keys = document.querySelector('.keys');
   if (keys) keys.textContent = coarsePointer ? TOUCH_LEGEND : KEY_LEGEND;
   const foot = document.querySelector('.gauge-foot');
-  if (foot) foot.textContent = coarsePointer ? 'Hold the ice to sweep' : 'Hold Space to sweep';
-  const pad = $('#touch-controls');
-  if (pad) pad.hidden = !coarsePointer || overlay !== 'none' || demoHold;
+  if (foot) foot.textContent = coarsePointer ? 'Touch and hold the ice to sweep' : 'Hold Space to sweep';
   hudCache.hint = undefined; // the hint text depends on the pointer type
+  hudCache.hideTouch = undefined; // updateHud owns the touch bar's visibility
 }
 function updateHud() {
   if (!match) return;
@@ -193,7 +191,13 @@ function updateHud() {
   const stoneTxt = match.phase === 'aim' || match.phase === 'slide' ? `Stone ${stoneNo}/${RULES.stonesPerTeam}` : endLabel(match.endNumber);
   if (hudCache.stoneTxt !== stoneTxt) { const chip = $('#stone-chip'); if (chip) chip.textContent = stoneTxt; hudCache.stoneTxt = stoneTxt; }
   const curlTxt = match.shot && match.shot.spin < 0 ? 'Curl ↺' : 'Curl ↻';
-  if (hudCache.curlTxt !== curlTxt) { const btn = $('#touch-curl'); if (btn) btn.textContent = curlTxt; hudCache.curlTxt = curlTxt; }
+  if (hudCache.curlTxt !== curlTxt) {
+    const btn = $('#touch-curl');
+    if (btn) { btn.textContent = curlTxt; btn.setAttribute('aria-label', `Switch curl direction (now ${curlTxt})`); }
+    const chip = $('#curl-chip');
+    if (chip) chip.textContent = curlTxt;
+    hudCache.curlTxt = curlTxt;
+  }
   // hint based on phase
   const aiTurn = mode === 'ai' && match.currentTeam === 'gold';
   let hint = '';
@@ -326,12 +330,9 @@ function computePreview() {
   // stone positions are part of the key, so a stone moved by the last shot always redraws the guide
   const stonesKey = match.stones.map(s => `${s.id}:${s.x.toFixed(2)}:${s.y.toFixed(2)}`).join(',');
   const key = [match.shot.x.toFixed(3), match.shot.weight.toFixed(3), match.shot.spin, match.ice.toFixed(3), match.throwIndex, stonesKey].join('|');
-  if (key === previewKey) return;
-  const now = performance.now();
-  // a guide for an older line is dropped at once rather than left on screen; a fresh one arrives within a frame or two
-  if (preview && now - previewTime < 70) { preview = null; return; }
+  if (preview && key === previewKey) return;
+  // a full trace costs about 2 ms with a house full of stones, so the guide is redrawn on every change of line
   previewKey = key;
-  previewTime = now;
   preview = traceShot(match.stones, { x: match.shot.x, spin: match.shot.spin, speed: speedFromWeight(match.shot.weight), sweep: 0 }, match.ice);
 }
 function deliver() {
@@ -341,6 +342,7 @@ function deliver() {
     accum = 0;
     trailClock = 0;
     preview = null;
+    lastImpactPlayed = 0;
     trail = [{ x: match.shot.x, y: SHEET.releaseY }];
     sfx.release();
   }
@@ -407,7 +409,8 @@ function bindInput() {
   window.addEventListener('blur', () => { sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false); });
   // keyboard
   window.addEventListener('keydown', (e) => {
-    if (e.repeat) return;
+    // arrow keys may auto-repeat for fine tuning; every other key acts once per press
+    if (e.repeat && !e.code.startsWith('Arrow')) return;
     const tag = e.target && e.target.tagName;
     const onControl = tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
     switch (e.code) {
@@ -421,7 +424,7 @@ function bindInput() {
           showOverlay('none');
           e.preventDefault();
         } else {
-          if (isPlaying() && match.phase === 'slide') sweepHeld = true;
+          if (isPlaying() && (match.phase === 'slide' || humanTurn())) sweepHeld = true; // held from the aim, the broom is already down at release
           e.preventDefault();
         }
         break;
@@ -431,7 +434,7 @@ function bindInput() {
       case 'ArrowDown': if (humanTurn()) match.shot.weight = clamp(match.shot.weight - 0.02, 0.05, 1); break;
       case 'KeyQ': if (humanTurn()) match.shot.spin = -1; break;
       case 'KeyE': if (humanTurn()) match.shot.spin = 1; break;
-      case 'KeyG': if (isPlaying()) { guide = !guide; previewKey = ''; } break;
+      case 'KeyG': if (isPlaying()) { guide = !guide; preview = null; previewKey = ''; } break;
       case 'KeyF': if (isPlaying() && match.phase === 'slide') fast = true; break;
       case 'KeyM': muted = !muted; sfx.resume(); if (sfx.master) sfx.master.gain.value = muted ? 0 : 1; break;
       case 'Escape':
@@ -481,13 +484,15 @@ function bindInput() {
   $('#pause-resume').addEventListener('click', () => { sfx.resume(); paused = false; showOverlay('none'); });
   $('#pause-menu').addEventListener('click', () => { paused = false; clearTransient(); showOverlay('title'); });
   // on-screen touch buttons: curl direction and pause
-  $('#touch-curl').addEventListener('click', () => {
+  $('#touch-curl').addEventListener('click', (e) => {
+    if (e.detail > 0) e.currentTarget.blur(); // a pointer press must not leave keyboard focus on the button
     if (!humanTurn()) return;
     match.shot.spin = -match.shot.spin;
     previewKey = '';
     updateHud();
   });
-  $('#touch-pause').addEventListener('click', () => {
+  $('#touch-pause').addEventListener('click', (e) => {
+    if (e.detail > 0) e.currentTarget.blur();
     if (overlay !== 'none') return;
     paused = true;
     sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null;
@@ -501,9 +506,10 @@ function update(dt) {
     if (mode === 'ai' && match.currentTeam === 'gold') {
       aiDelay += dt;
       preview = null;
-      // the search runs a slice of candidates per frame, so no single frame stalls on 100+ traces
+      previewKey = '';
+      // the search runs a small slice of candidates per frame (about 8 ms for four), so no single frame stalls on 100+ traces
       if (!aiPlan) aiPlan = { list: Match.aiCandidates(), i: 0, best: null, bestScore: -Infinity };
-      for (let n = 0; n < 16 && aiPlan.i < aiPlan.list.length; n++, aiPlan.i++) {
+      for (let n = 0; n < 4 && aiPlan.i < aiPlan.list.length; n++, aiPlan.i++) {
         const cand = aiPlan.list[aiPlan.i];
         const score = Match.aiScore(match, cand);
         if (score > aiPlan.bestScore) { aiPlan.bestScore = score; aiPlan.best = cand; }
@@ -540,7 +546,7 @@ function update(dt) {
     }
     // record trail
     if (match.stones.length) {
-      const stone = match.stones.reduce((a, b) => (a === null || b.id > a.id ? b : a), null);
+      const stone = match.stones.find(s => s.id === match.deliveredId);
       if (stone && stone.moving) {
         const now = performance.now();
         if (now - trailClock > 40) {
@@ -558,7 +564,7 @@ function update(dt) {
         sfx.hit(frameImpact);
       }
     }
-    sfx.sweep(sweptThisFrame);
+    sfx.sweep(sweptThisFrame || match.sweeping); // holds the brush noise steady when a frame steps no substep
     if (match.phase !== 'slide') {
       // the slide is over: drop the leftover simulation time and the old brush trail
       accum = 0;
@@ -606,6 +612,7 @@ function applyDemo(name) {
       match.nextId = 105;
       match.shot = { x: -0.55, weight: 0.47, spin: 1 };
       match.message = 'End 3 · Frostwick to throw';
+      computePreview();
       break;
     }
     case 'sweep': {
@@ -621,7 +628,7 @@ function applyDemo(name) {
       ];
       match.nextId = 203;
       match.shot = { x: -0.3, weight: 0.5, spin: 1 };
-      match.deliver();
+      match.deliver({ noVariance: true });
       const stone = match.stones.find(t => t.id === 203);
       let sweeping = false;
       for (let i = 0; i < 2400 && match.phase === 'slide' && stone && stone.live; i++) {
