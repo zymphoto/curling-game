@@ -26,6 +26,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | --- | --- |
 | Mouse move | Aim: horizontal position sets the line, height sets the weight |
 | Click | Release the stone |
+| Enter | Release the stone during a human aiming turn |
 | Left / Right, Up / Down | Fine-tune line and weight from the keyboard |
 | Q / E | Curl left / curl right |
 | Hold Space (or the mouse button) | Sweep while the stone slides - it carries further and curls less, and drains the stamina bar |

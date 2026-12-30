@@ -5,19 +5,43 @@ import { SHEET, PHYS } from './config.js';
 function _clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 export function createStone(id, team, x, y, vx, vy, spin) {
-  return { id, team, x, y, vx, vy, spin, rot: 0, moving: true, live: true, sweeping: false };
+  return {
+    id, team, x, y, vx, vy, spin, rot: 0, moving: true, live: true, sweeping: false,
+    // Existing stones already in play have cleared the hog line; a newly delivered stone has not.
+    crossedHog: y - SHEET.stoneRadius > SHEET.farHog,
+  };
 }
 
 function speed(vx, vy) { return Math.hypot(vx, vy); }
+
+function retire(s) {
+  s.live = false;
+  s.moving = false;
+  s.sweeping = false;
+  s.vx = 0;
+  s.vy = 0;
+}
+
+function isInPlay(s) {
+  const r = SHEET.stoneRadius;
+  return Math.abs(s.x) + r < SHEET.halfWidth && s.y - r <= SHEET.farBack;
+}
+
+function applyBounds(stones) {
+  for (const s of stones) {
+    if (s.live && !isInPlay(s)) retire(s);
+  }
+}
 
 export function sweepEffectAt(spd) {
   return _clamp((spd - PHYS.sweepSlowTo) / (PHYS.sweepSlowFrom - PHYS.sweepSlowTo), 0, 1);
 }
 
 export function stepWorld(stones, dt, ice, sweep) {
+  let maxImpact = 0;
   // advance each moving stone
   for (const s of stones) {
-    if (!s.moving) continue;
+    if (!s.live || !s.moving) continue;
     const spd = speed(s.vx, s.vy);
     if (spd < PHYS.stopSpeed) { s.vx = s.vy = 0; s.moving = false; continue; }
     // determine sweep effect if this stone is sweeping
@@ -47,15 +71,9 @@ export function stepWorld(stones, dt, ice, sweep) {
     s.x += s.vx * dt;
     s.y += s.vy * dt;
     s.rot += s.spin * spd * dt * 6;
+    if (!s.crossedHog && s.y - SHEET.stoneRadius > SHEET.farHog) s.crossedHog = true;
     // edge of the sheet: touching a side board or crossing the back line takes the stone out
-    const r = SHEET.stoneRadius;
-    if (Math.abs(s.x) + r >= SHEET.halfWidth || s.y - r > SHEET.farBack) {
-      s.live = false;
-      s.moving = false;
-      s.sweeping = false;
-      s.vx = 0;
-      s.vy = 0;
-    }
+    if (!isInPlay(s)) retire(s);
   }
   // collisions between stones
   for (let i = 0; i < stones.length; i++) {
@@ -64,6 +82,7 @@ export function stepWorld(stones, dt, ice, sweep) {
     for (let j = i + 1; j < stones.length; j++) {
       const b = stones[j];
       if (!b.live) continue;
+      if (!a.moving && !b.moving) continue;
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const dist = Math.hypot(dx, dy);
@@ -82,6 +101,7 @@ export function stepWorld(stones, dt, ice, sweep) {
         const rvy = b.vy - a.vy;
         const relNorm = rvx * nx + rvy * ny;
         if (relNorm > 0) continue; // moving apart
+        if (-relNorm > maxImpact) maxImpact = -relNorm;
         const e = PHYS.restitution;
         const jImpulse = -(1 + e) * relNorm / 2; // equal mass
         const impX = jImpulse * nx;
@@ -98,10 +118,14 @@ export function stepWorld(stones, dt, ice, sweep) {
         a.vy += relTan * PHYS.stoneFriction * ty / 2;
         b.vx -= relTan * PHYS.stoneFriction * tx / 2;
         b.vy -= relTan * PHYS.stoneFriction * ty / 2;
-        a.moving = b.moving = true;
+        if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true;
+        if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true;
       }
     }
   }
+  // separation can push a stone over a board even when it was not moving
+  applyBounds(stones);
+  return maxImpact;
 }
 
 export function removeDead(stones) {
@@ -110,10 +134,13 @@ export function removeDead(stones) {
     if (!s.live) continue;
     if (s.moving) continue;
     const r = SHEET.stoneRadius;
-    const outSide = Math.abs(s.x) + r > SHEET.halfWidth;
-    const outFront = s.y + r < SHEET.farHog || s.y - r > SHEET.farBack;
-    if (outSide || outFront) {
-      s.live = false;
+    const outSide = Math.abs(s.x) + r >= SHEET.halfWidth;
+    // A delivered stone must completely cross the hog line; its trailing edge is y - r.
+    // A stone that already crossed and was later knocked back behind the hog stays in play.
+    const shortOfHog = !s.crossedHog && s.y - r <= SHEET.farHog;
+    const outBack = s.y - r > SHEET.farBack;
+    if (outSide || shortOfHog || outBack) {
+      retire(s);
       removed.push(s);
     }
   }
@@ -123,26 +150,33 @@ export function removeDead(stones) {
 export function traceShot(stones, shot, ice, opts = {}) {
   const maxSec = opts.maxSeconds || 22;
   const dt = PHYS.dt;
-  const clones = stones.filter(s => s.live).map(s => ({ ...s, sweeping: false }));
+  const clones = stones.filter(s => s.live).map(s => ({
+    ...s,
+    sweeping: false,
+    crossedHog: s.crossedHog ?? (s.y - SHEET.stoneRadius > SHEET.farHog),
+  }));
   const stone = createStone('trace', opts.team || null, shot.x, SHEET.releaseY, 0, shot.speed, shot.spin);
   stone.sweeping = shot.sweep > 0;
   clones.push(stone);
   const path = [];
   let time = 0;
+  let nextSample = 0;
   while (time < maxSec) {
     stepWorld(clones, dt, ice, shot.sweep);
     removeDead(clones);
     time += dt;
-    if (Math.abs(time % 0.1) < dt) {
+    if (stone.live && time >= nextSample) {
       path.push({ x: stone.x, y: stone.y, t: time });
+      nextSample += 0.1;
     }
     const moving = clones.some(s => s.moving);
     if (!moving) break;
-    if (!stone.live) break;
   }
-  // final sample
-  path.push({ x: stone.x, y: stone.y, t: time });
+  // final sample (the exit point is kept even when the delivered stone was removed)
+  const last = path[path.length - 1];
+  if (!last || Math.hypot(last.x - stone.x, last.y - stone.y) > 1e-4) {
+    path.push({ x: stone.x, y: stone.y, t: time });
+  }
   const final = clones.filter(s => s.live).map(s => ({ id: s.id, team: s.team, x: s.x, y: s.y }));
   return { path, final };
 }
-

@@ -23,7 +23,7 @@ export class Renderer {
     this.w = w;
     this.h = h;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    this.cam.scale = this.h * 0.8 / 12.5;
+    this.cam.scale = Math.min(this.h * 0.8 / 12.5, this.w * 0.72 / (SHEET.halfWidth * 2));
   }
 
   toScreen(x, y) {
@@ -34,8 +34,8 @@ export class Renderer {
   }
 
   updateCamera(match, dt) {
-    const houseScale = this.h * 0.8 / 8.2;
-    const slideScale = this.h * 0.8 / 10.5;
+    const houseScale = Math.min(this.h * 0.8 / 8.2, this.w * 0.78 / (SHEET.halfWidth * 2));
+    const slideScale = Math.min(this.h * 0.8 / 10.5, this.w * 0.72 / (SHEET.halfWidth * 2));
     let ty;
     let ts;
     if (match.phase === 'slide') {
@@ -255,7 +255,7 @@ export class Renderer {
       ctx.lineTo(pt.x, pt.y);
     }
     ctx.stroke();
-    ctx.restore();
+    ctx.setLineDash([]);
     // last point circle
     const last = this.toScreen(preview.path[preview.path.length - 1].x, preview.path[preview.path.length - 1].y);
     ctx.beginPath();
@@ -275,6 +275,7 @@ export class Renderer {
     ctx.moveTo(cross.x, cross.y - 6);
     ctx.lineTo(cross.x, cross.y + 6);
     ctx.stroke();
+    ctx.restore();
   }
   drawStones(stones) {
     const ctx = this.ctx;

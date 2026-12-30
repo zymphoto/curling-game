@@ -14,21 +14,31 @@
 
 import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildDossier } from './vendor/makefun-game.ts';
 import { DOSSIER_MAX_BYTES, DOSSIER_MAX_IMAGES, DossierError, GAME_PATH_MAX_BYTES, INDEX_HTML_MAX_BYTES, type DossierCaps } from './vendor/makefun-game.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+const srcGame = resolve(here, 'game');
+const srcShots = resolve(here, 'screenshots');
+// Never let a misconfigured output directory delete the source tree it is meant to copy.
+const outGame = resolve(out, 'game');
+const outShots = resolve(out, 'screenshots');
+if (outGame === srcGame || outGame.startsWith(srcGame + '/') || srcGame.startsWith(outGame + '/') ||
+    outShots === srcShots || outShots.startsWith(srcShots + '/') || srcShots.startsWith(outShots + '/')) {
+  console.error(`main.ts: refusing output directory ${out}: it overlaps the source game/ or screenshots/ tree`);
+  process.exit(1);
+}
 
 mkdirSync(out, { recursive: true });
 // start from a clean slate so a previous run's files cannot linger in the hand-in folder
-rmSync(join(out, 'game'), { recursive: true, force: true });
-rmSync(join(out, 'screenshots'), { recursive: true, force: true });
-cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
-mkdirSync(join(out, 'screenshots'), { recursive: true });
-if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
+rmSync(outGame, { recursive: true, force: true });
+rmSync(outShots, { recursive: true, force: true });
+cpSync(srcGame, outGame, { recursive: true });
+mkdirSync(outShots, { recursive: true });
+if (existsSync(srcShots)) cpSync(srcShots, outShots, { recursive: true });
 
 // The scorer's own caps (reference/gate.json): only text_max_bytes shapes the bytes; the others refuse an entry the
 // scorer would refuse (more than 4 screenshots or one over 256 KiB; more than 993 files in game/ or 48 MiB of game

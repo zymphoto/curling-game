@@ -24,14 +24,16 @@ let accum = 0;
 let aiDelay = 0;
 let trailClock = 0;
 let overlay = 'title';
+let lastImpactPlayed = 0;
 const keys = {};
 
 const sfx = {
   ctx: null,
   master: null,
   sweepNode: null,
+  unlocked: false,
   ensure() {
-    if (this.ctx) return;
+    if (this.ctx || !this.unlocked) return;
     try {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.master = this.ctx.createGain();
@@ -40,6 +42,11 @@ const sfx = {
     } catch (e) {
       console.warn('AudioContext not supported', e);
     }
+  },
+  resume() {
+    this.unlocked = true;
+    this.ensure();
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
   },
   tone(freq, dur = 0.2, type = 'sine', gain = 0.2) {
     this.ensure();
@@ -58,10 +65,11 @@ const sfx = {
     this.tone(200, 0.15, 'triangle', 0.1);
   },
   hit(speed) {
-    const gain = Math.min(1, speed * 0.5);
+    const gain = Math.min(0.7, Math.max(0.08, speed * 0.08));
     this.tone(100, 0.3, 'sawtooth', gain);
   },
   sweep(on) {
+    if (!on && !this.ctx) return;
     this.ensure();
     if (!this.ctx) return;
     if (!on) {
@@ -114,19 +122,20 @@ function updateHud() {
   const hammerGold = $('#hammer-gold');
   const isRedHammer = match.hammer === 'red';
   if (hudCache.hammerRed !== isRedHammer) { hammerRed.hidden = !isRedHammer; hammerGold.hidden = isRedHammer; hudCache.hammerRed = isRedHammer; }
-  // ends list
+  // ends list (includes the current extra end before it has been scored)
   const endsEl = $('#ends');
-  const maxEnd = Math.max(RULES.ends, match.scores.red.length);
+  const maxEnd = Math.max(RULES.ends, match.endNumber, match.scores.red.length);
   const endKey = [maxEnd, match.endNumber, match.scores.red.join(','), match.scores.gold.join(',')].join('|');
   if (hudCache.endKey !== endKey) {
     endsEl.innerHTML = '';
     for (let i = 1; i <= maxEnd; i++) {
       const li = document.createElement('li');
-      if (i - 1 === match.endNumber) li.classList.add('current');
+      if (i === match.endNumber && match.phase !== 'complete') li.classList.add('current');
+      if (i > RULES.ends) li.classList.add('extra');
       const redSpan = document.createElement('span');
-      redSpan.textContent = match.scores.red[i - 1] || '·';
+      redSpan.textContent = match.scores.red[i - 1] ?? '·';
       const goldSpan = document.createElement('span');
-      goldSpan.textContent = match.scores.gold[i - 1] || '·';
+      goldSpan.textContent = match.scores.gold[i - 1] ?? '·';
       li.appendChild(redSpan);
       li.appendChild(goldSpan);
       endsEl.appendChild(li);
@@ -148,7 +157,7 @@ function updateHud() {
   // hint based on phase
   let hint = '';
   switch (match.phase) {
-    case 'aim': hint = 'Move the mouse to aim · click to deliver · Q/E curl'; break;
+    case 'aim': hint = mode === 'ai' && match.currentTeam === 'gold' ? 'Halloway is lining up the shot…' : 'Move the mouse to aim · click or Enter to deliver · Q/E curl'; break;
     case 'slide': hint = 'Hold Space or the mouse button to sweep'; break;
     case 'endOver':
     case 'complete': hint = 'Press Enter to continue'; break;
@@ -173,40 +182,69 @@ function updateEndCard() {
   const title = $('#end-title');
   const body = $('#end-body');
   const le = match.lastEnd || { endNumber: match.endNumber, team: null, points: 0, blank: true };
-  title.textContent = le.blank ? `End ${le.endNumber} · blank end` : `End ${le.endNumber} · ${TEAMS[le.team].name} scores ${le.points}`;
+  const label = le.endNumber > RULES.ends ? `Extra end ${le.endNumber - RULES.ends}` : `End ${le.endNumber}`;
+  title.textContent = le.blank ? `${label} · blank end` : `${label} · ${TEAMS[le.team].name} scores ${le.points}`;
   const totalRed = match.total('red');
   const totalGold = match.total('gold');
-  body.textContent = `Frostwick ${totalRed} – ${totalGold} Halloway · Hammer: ${TEAMS[match.hammer].name}`;
+  const next = le.endNumber >= RULES.ends && totalRed === totalGold ? 'Extra end next' : `Hammer: ${TEAMS[match.hammer].name}`;
+  body.textContent = `Frostwick ${totalRed} – ${totalGold} Halloway · ${next}`;
 }
 
 function updateFinalCard() {
   const title = $('#final-title');
   const score = $('#final-score');
   if (match.winner) {
-    title.textContent = `${match.winner === 'red' ? 'Frostwick' : 'Halloway'} takes the bonspiel`;
+    title.textContent = `${TEAMS[match.winner].name} takes the bonspiel`;
     const totalRed = match.total('red');
     const totalGold = match.total('gold');
     score.textContent = `${TEAMS.red.name} ${totalRed} – ${totalGold} ${TEAMS.gold.name}`;
   } else {
     title.textContent = 'All square';
-    score.textContent = '';
+    const totalRed = match.total('red');
+    const totalGold = match.total('gold');
+    score.textContent = `${TEAMS.red.name} ${totalRed} – ${totalGold} ${TEAMS.gold.name}`;
   }
 }
 function queryParams() { return new URLSearchParams(location.search); }
-function seedFromQuery() { const p = queryParams(); const s = p.get('seed'); return s ? Number(s) : Date.now() % 2147483647; }
+function seedFromQuery() {
+  const raw = queryParams().get('seed');
+  if (raw !== null && raw.trim() !== '') {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
+  }
+  return Date.now() % 2147483647;
+}
+function clearTransient() {
+  sweepHeld = false;
+  mouseSweep = false;
+  fast = false;
+  preview = null;
+  previewKey = '';
+  trail = [];
+  accum = 0;
+  aiDelay = 0;
+  trailClock = 0;
+  lastImpactPlayed = 0;
+  sfx.sweep(false);
+}
 function startMatch(m, diff) {
   mode = m;
   difficulty = diff;
   match = new Match({ seed: seedFromQuery(), difficulty: diff, mode: m });
   match.start();
-  preview = null; previewKey = ''; trail = []; accum = 0; aiDelay = 0; paused = false;
+  paused = false;
+  clearTransient();
   showOverlay('none');
   fillBands();
+  hudCache = {};
   updateHud();
   const demo = queryParams().get('demo');
   if (demo) applyDemo(demo);
 }
-function humanTurn() { return match && match.phase === 'aim' && (mode === 'two' || match.currentTeam === 'red'); }
+function isPlaying() { return !!match && !paused && overlay === 'none'; }
+function humanTurn() {
+  return isPlaying() && match.phase === 'aim' && (mode === 'two' || match.currentTeam === 'red');
+}
 function computePreview() {
   if (!humanTurn() || !guide) { preview = null; return; }
   const key = [match.shot.x.toFixed(3), match.shot.weight.toFixed(3), match.shot.spin, match.ice.toFixed(3), match.stones.length, match.throwIndex].join('|');
@@ -217,11 +255,16 @@ function computePreview() {
 }
 function deliver() {
   if (humanTurn()) {
+    sfx.resume();
     match.deliver();
     preview = null;
     trail = [{ x: match.shot.x, y: SHEET.releaseY }];
     sfx.release();
   }
+}
+function advanceOverlay() {
+  if (overlay === 'end') $('#end-next').click();
+  else if (overlay === 'final') $('#final-again').click();
 }
 function bindInput() {
   const canvas = $('rink');
@@ -235,9 +278,10 @@ function bindInput() {
   });
   canvas.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
+    sfx.resume();
     if (humanTurn()) {
       deliver();
-    } else if (match.phase === 'slide') {
+    } else if (isPlaying() && match.phase === 'slide') {
       mouseSweep = true;
     }
   });
@@ -246,12 +290,17 @@ function bindInput() {
   // keyboard
   window.addEventListener('keydown', (e) => {
     if (e.repeat) return;
+    const tag = e.target && e.target.tagName;
+    const onControl = tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
     switch (e.code) {
       case 'Space':
-        if (overlay === 'end') $('#end-next').click();
-        else if (overlay === 'final') $('#final-again').click();
-        else { sweepHeld = true; }
-        e.preventDefault();
+        if (overlay === 'end' || overlay === 'final') {
+          advanceOverlay();
+          e.preventDefault();
+        } else if (!onControl) {
+          if (isPlaying() && match.phase === 'slide') sweepHeld = true;
+          e.preventDefault();
+        }
         break;
       case 'ArrowLeft': if (humanTurn()) match.shot.x = clamp(match.shot.x - 0.08, -1.6, 1.6); break;
       case 'ArrowRight': if (humanTurn()) match.shot.x = clamp(match.shot.x + 0.08, -1.6, 1.6); break;
@@ -259,15 +308,22 @@ function bindInput() {
       case 'ArrowDown': if (humanTurn()) match.shot.weight = clamp(match.shot.weight - 0.02, 0.05, 1); break;
       case 'KeyQ': if (humanTurn()) match.shot.spin = -1; break;
       case 'KeyE': if (humanTurn()) match.shot.spin = 1; break;
-      case 'KeyG': guide = !guide; break;
-      case 'KeyF': fast = true; break;
-      case 'KeyM': muted = !muted; if (sfx.master) sfx.master.gain.value = muted ? 0 : 1; break;
-      case 'Escape': if (overlay === 'none' || overlay === 'pause') { paused = overlay === 'none'; sfx.sweep(false); showOverlay(paused ? 'pause' : 'none'); } break;
-      case 'Enter':
-        if (overlay === 'end') $('#end-next').click();
-        else if (overlay === 'final') $('#final-again').click();
+      case 'KeyG': if (isPlaying()) guide = !guide; break;
+      case 'KeyF': if (isPlaying() && match.phase === 'slide') fast = true; break;
+      case 'KeyM': muted = !muted; sfx.resume(); if (sfx.master) sfx.master.gain.value = muted ? 0 : 1; break;
+      case 'Escape':
+        if (overlay === 'none' || overlay === 'pause') {
+          paused = overlay === 'none';
+          sweepHeld = false; mouseSweep = false; fast = false; sfx.sweep(false);
+          showOverlay(paused ? 'pause' : 'none');
+        }
         break;
-      case 'KeyD': // dummy for difficulty toggle handled elsewhere
+      case 'Enter':
+        if (overlay === 'end' || overlay === 'final') advanceOverlay();
+        else if (humanTurn()) deliver();
+        break;
+      case 'NumpadEnter':
+        if (humanTurn()) deliver();
         break;
     }
   });
@@ -287,14 +343,16 @@ function bindInput() {
   $('#start-ai').addEventListener('click', () => startMatch('ai', difficulty));
   $('#start-two').addEventListener('click', () => startMatch('two', difficulty));
   $('#end-next').addEventListener('click', () => {
-    showOverlay('none');
+    if (!match || match.phase !== 'endOver') return;
     match.nextEnd();
+    clearTransient();
+    showOverlay('none');
     updateHud();
-    if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); }
+    if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   });
-  $('#final-again').addEventListener('click', () => showOverlay('title'));
+  $('#final-again').addEventListener('click', () => { clearTransient(); showOverlay('title'); });
   $('#pause-resume').addEventListener('click', () => { paused = false; showOverlay('none'); });
-  $('#pause-menu').addEventListener('click', () => { paused = false; sfx.sweep(false); showOverlay('title'); });
+  $('#pause-menu').addEventListener('click', () => { paused = false; clearTransient(); showOverlay('title'); });
 }
 function update(dt) {
   if (!match) return;
@@ -315,10 +373,12 @@ function update(dt) {
     const steps = (fast ? 4 : 1) * dt;
     accum += steps;
     const canSweep = mode === 'two' || match.currentTeam === 'red';
-    const sweeping = (sweepHeld || mouseSweep) && match.stamina > 0 && canSweep;
+    const holdingSweep = (sweepHeld || mouseSweep) && canSweep;
+    let sweptThisFrame = false;
     while (accum >= PHYS.dt) {
       accum -= PHYS.dt;
-      match.step(PHYS.dt, sweeping);
+      match.step(PHYS.dt, holdingSweep);
+      if (match.sweeping) sweptThisFrame = true;
       if (match.phase !== 'slide') break;
     }
     // record trail
@@ -333,8 +393,12 @@ function update(dt) {
         }
       }
     }
-    sfx.sweep(sweeping);
-    if (match.phase !== 'slide') sfx.sweep(false);
+    if (match.lastImpact > 0.6 && match.lastImpact > lastImpactPlayed * 1.25) {
+      lastImpactPlayed = match.lastImpact;
+      sfx.hit(match.lastImpact);
+    }
+    sfx.sweep(sweptThisFrame);
+    if (match.phase !== 'slide') { sfx.sweep(false); fast = false; sweepHeld = false; mouseSweep = false; }
     if (match.phase === 'endOver') { updateEndCard(); showOverlay('end'); }
     if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   }
@@ -354,6 +418,7 @@ function frame(now) {
 
 function applyDemo(name) {
   if (!match) return;
+  clearTransient();
   switch (name) {
     case 'aim': {
       match.scores = { red: [1, 0], gold: [0, 2] };
@@ -369,9 +434,9 @@ function applyDemo(name) {
         createStone(104, 'gold', 1.1, 27.4, 0, 0, -1)
       ];
       match.stones.forEach(s => { s.moving = false; s.live = true; });
+      match.nextId = 105;
       match.shot = { x: -0.55, weight: 0.47, spin: 1 };
       match.message = 'End 3 · Frostwick to throw';
-      previewKey = '';
       break;
     }
     case 'sweep': {
@@ -385,6 +450,7 @@ function applyDemo(name) {
         createStone(201, 'gold', 0.15, 28.4, 0, 0, 1),
         createStone(202, 'red', -0.4, 28.9, 0, 0, -1)
       ];
+      match.nextId = 203;
       match.shot = { x: -0.3, weight: 0.5, spin: 1 };
       match.deliver();
       for (let i = 0; i < 1200 && match.phase === 'slide'; i++) {
@@ -417,7 +483,7 @@ function boot() {
   bindInput();
   startMatch('ai', difficulty);
   if (!queryParams().get('demo')) showOverlay('title');
-  window.__curling = { get match() { return match; }, get preview() { return preview; }, get overlay() { return overlay; } };
+  window.__curling = { get match() { return match; }, get preview() { return preview; }, get overlay() { return overlay; }, get paused() { return paused; } };
   requestAnimationFrame((t) => { lastNow = t; requestAnimationFrame(frame); });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
