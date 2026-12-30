@@ -83,7 +83,20 @@ export class Renderer {
     const rect = el.getBoundingClientRect();
     return rect.height ? this.h - rect.top + 10 : 0;
   }
-  updateCamera(match, dt) {
+  // The hint pill can wrap to two lines on a narrow desktop window; the release chevron (tip at h - 44) is lifted
+  // by whatever the hint covers. The measurement is cached on the hint text and the canvas size.
+  hintExtra() {
+    const el = typeof document !== 'undefined' ? document.getElementById('hint') : null;
+    if (!el || !el.getBoundingClientRect || !el.textContent) return 0;
+    const key = this.w + '|' + this.h + '|' + el.textContent + '|' + (el.hidden ? '~' : '');
+    if (this.hintKey !== key) {
+      this.hintKey = key;
+      const rect = el.getBoundingClientRect();
+      this.hintTop = rect.height ? rect.top : this.h;
+    }
+    return Math.max(0, this.h - this.hintTop + 2 - 44 - this.touchReserve());
+  }
+  updateCamera(match, dt, speedMul = 1) {
     // The gauge sits on the right, so the sheet only gets the width the gauge leaves free.
     // The sheet is centred on the canvas, so it needs that clearance on both sides.
     const narrow = this.w <= 720; // matches the CSS max-width: 720px breakpoint
@@ -139,7 +152,7 @@ export class Renderer {
       this.cam.scale = ts;
       return;
     }
-    const k = Math.min(1, dt * 4.5);
+    const k = Math.min(1, dt * 4.5 * speedMul); // fast-forward runs the physics faster, so the camera tracks it at the same pace
     this.cam.y += (ty - this.cam.y) * k;
     this.cam.scale += (ts - this.cam.scale) * k;
   }
@@ -420,7 +433,7 @@ export class Renderer {
     ctx.lineWidth = 2;
     ctx.globalAlpha = 0.9;
     const cross = this.toScreen(match.shot.x, SHEET.releaseY);
-    const floor = this.h - 6 - this.touchReserve(); // keep clear of the touch bar when it is up
+    const floor = this.h - 6 - this.touchReserve() - this.hintExtra(); // keep clear of the touch bar and a wrapped hint
     ctx.beginPath();
     if (cross.y < floor) {
       ctx.moveTo(cross.x - 6, cross.y);

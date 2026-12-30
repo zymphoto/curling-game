@@ -20,6 +20,9 @@ let viewingHouse = false; // the end card's View house action hides the card so 
 let sweepHeld = false;
 let mouseSweep = false;
 let fast = false;
+let keyFast = false; // F held
+let btnFast = false; // the Fast button held
+const syncFast = () => { fast = keyFast || btnFast; }; // either source keeps fast on until it lets go
 let syncAimToMouse = null; // set by bindInput; re-aims the mouse line while the aim camera is still easing
 let preview = null;
 let previewKey = '';
@@ -269,6 +272,13 @@ function updateHud() {
     if (cb) cb.disabled = curlOff;
     hudCache.curlOff = curlOff;
   }
+  // the sweep footer only applies while the player can sweep; hide it (keeping its space) during Halloway's turn
+  const footHide = !humanTurn();
+  if (hudCache.footHide !== footHide) {
+    const foot = document.querySelector('.gauge-foot');
+    if (foot) foot.style.visibility = footHide ? 'hidden' : '';
+    hudCache.footHide = footHide;
+  }
 }
 
 function fillBands() {
@@ -362,7 +372,7 @@ function clearTransient() {
   aiPlan = null;
   sweepHeld = false;
   mouseSweep = false;
-  fast = false;
+  keyFast = false; btnFast = false; fast = false;
   preview = null;
   previewKey = '';
   trail = [];
@@ -508,7 +518,7 @@ function bindInput() {
   });
   // losing focus or hiding the tab puts a live match on the pause menu, so no shot is delivered unseen
   const leaveTable = () => {
-    sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
+    sweepHeld = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
     if (isPlaying() && !demoHold && !viewingHouse) { paused = true; showOverlay('pause'); } // a held demo still or a house view is not a live match
   };
   window.addEventListener('blur', leaveTable);
@@ -558,13 +568,13 @@ function bindInput() {
       case 'KeyQ': if (humanTurn()) { match.shot.spin = -1; lastMouse.keys = true; } break;
       case 'KeyE': if (humanTurn()) { match.shot.spin = 1; lastMouse.keys = true; } break;
       case 'KeyG': if (isPlaying()) { guide = !guide; preview = null; previewKey = ''; } break;
-      case 'KeyF': if (isPlaying() && match.phase === 'slide') fast = true; break;
+      case 'KeyF': if (isPlaying() && match.phase === 'slide') { keyFast = true; syncFast(); } break;
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); break; }
         if (overlay === 'none' || overlay === 'pause') {
           paused = overlay === 'none';
-          sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false;
+          sweepHeld = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false;
           touchAiming = false; touchPointerId = null; sfx.sweep(false);
           if (!paused) aiDelay = 0;
           showOverlay(paused ? 'pause' : 'none');
@@ -583,7 +593,7 @@ function bindInput() {
   window.addEventListener('keyup', (e) => {
     switch (e.code) {
       case 'Space': sweepHeld = false; break;
-      case 'KeyF': fast = false; break;
+      case 'KeyF': keyFast = false; syncFast(); break;
     }
   });
   // UI buttons
@@ -629,15 +639,15 @@ function bindInput() {
     e.currentTarget.blur(); // same: Space after a keyboard press must sweep, not press Pause again
     if (overlay !== 'none') return;
     paused = true;
-    sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null;
+    sweepHeld = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null;
     sfx.sweep(false);
     showOverlay('pause');
   });
   // hold the Fast button to play a slide at four times the speed, as the F key does
   const fastBtn = $('#touch-fast');
   if (fastBtn) {
-    const stopFast = () => { fast = false; };
-    const startFast = () => { if (isPlaying() && match.phase === 'slide') fast = true; };
+    const stopFast = () => { btnFast = false; syncFast(); };
+    const startFast = () => { if (isPlaying() && match.phase === 'slide') { btnFast = true; syncFast(); } };
     fastBtn.addEventListener('pointerdown', (e) => { startFast(); e.preventDefault(); });
     fastBtn.addEventListener('pointerup', stopFast);
     fastBtn.addEventListener('pointercancel', stopFast);
@@ -730,7 +740,7 @@ function update(dt) {
       accum = 0;
       trail = [];
       sfx.sweep(false);
-      fast = false; sweepHeld = false; mouseSweep = false; sweepPointerId = null;
+      keyFast = false; btnFast = false; fast = false; sweepHeld = false; mouseSweep = false; sweepPointerId = null;
     }
     if (match.phase === 'endOver') { updateEndCard(); showOverlay('end'); }
   }
@@ -741,7 +751,7 @@ function frame(now) {
   lastNow = now;
   if (match && !paused && overlay === 'none' && !demoHold) update(dt);
   if (match) {
-    renderer.updateCamera(match, dt);
+    renderer.updateCamera(match, dt, fast ? 4 : 1);
     if (overlay === 'none' && !paused && !demoHold && humanTurn() && syncAimToMouse) { syncAimToMouse(); computePreview(); } // the trace follows the line the camera just reprojected
     renderer.drawAimMark = humanTurn() && !guide; // with the guide off, the release line is still marked
     renderer.draw({ match, time: now / 1000, preview, sweep: { active: match.sweeping, stamina: match.stamina }, trail });

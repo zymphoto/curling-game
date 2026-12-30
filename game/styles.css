@@ -226,9 +226,10 @@ button.primary {
 
 button:hover, button:focus-visible {
   background: var(--muted);
+  color: #04121b; /* dark label on the light hover fill keeps the text readable */
 }
 button:disabled { cursor: default; }
-button:disabled:hover { background: var(--panel); }
+button:disabled:hover { background: var(--panel); color: var(--text); }
 
 button.primary:hover, button.primary:focus-visible {
   background: var(--accent);

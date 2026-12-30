@@ -32,7 +32,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
 | Touch | Drag to aim, lift to deliver, hold to sweep; on-screen buttons switch curl, hold Fast to speed a slide up, and pause |
 | G | Toggle the aim guide (predicted path) |
-| F (hold) | Fast-forward the slide |
+| F (hold) | Fast-forward the slide; the camera keeps pace with the stone |
 | M (or Mute sound in the pause menu) | Mute / unmute |
 | Esc | Pause and resume; also continues from an end card and returns to the title from the final card |
 | Enter / Space | Continue from an end card; return to the title from the final card; resume from the pause menu (Enter also delivers, and Space is the sweep key) |
