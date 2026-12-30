@@ -219,7 +219,9 @@ export function traceShot(stones, shot, ice, opts = {}) {
   let nextSample = 0;
   while (time < maxSec) {
     stepWorld(clones, dt, ice, shot.sweep);
-    removeDead(clones);
+    // like Match.step, stones are only retired once everything is at rest: a stone that stopped short still
+    // blocks a sliding stone (and a touch sets crossedHog) until the delivery ends
+    if (!clones.some(s => s.moving)) removeDead(clones);
     clones = clones.filter(s => s.live);
     time += dt;
     if (stone.live && time >= nextSample) {

@@ -227,6 +227,8 @@ button.primary {
 button:hover, button:focus-visible {
   background: var(--muted);
 }
+button:disabled { cursor: default; }
+button:disabled:hover { background: var(--panel); }
 
 button.primary:hover, button.primary:focus-visible {
   background: var(--accent);

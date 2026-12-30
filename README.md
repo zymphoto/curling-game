@@ -37,6 +37,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Esc | Pause and resume; also continues from an end card and returns to the title from the final card |
 | Enter / Space | Continue from an end card; return to the title from the final card; resume from the pause menu (Enter also delivers, and Space is the sweep key) |
 
+On the end card, View house hides the card so you can look at the settled rings; a click on the ice or any key brings the card back. On short landscape screens the small "Guide: no sweep" label beside the guide is left out so it does not sit on the rings; the traced line and its end marker still show.
 The broom only bites while the delivered stone is still moving faster than about 1.8 m/s, and it bites at full strength once the stone is above about 6.8 m/s; sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
 ## Rules
 

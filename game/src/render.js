@@ -388,7 +388,7 @@ export class Renderer {
       const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius >= SHEET.halfWidth - 0.02; // any exit over the side board, at the back or further up
       const text = stays
         ? (pastHog && endPt.y < SHEET.farHog + 1.5 + SHEET.stoneRadius ? 'Just past the hog' : 'Ends in play')
-        : (pastHog ? (sideOut ? 'Out at the side' : 'Through the house') : 'Short of hog');
+        : (sideOut ? 'Out at the side' : (pastHog ? 'Through the house' : 'Short of hog'));
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
@@ -444,6 +444,9 @@ export class Renderer {
     const narrow = this.w <= 720; // matches the CSS max-width: 720px breakpoint
     const text = 'Guide: no sweep';
     ctx.save();
+    // a short landscape screen fits the house between the banner and the hint, so the legend would sit on the rings:
+    // leave it out without measuring the banner at all
+    if (this.h <= 560) { ctx.restore(); return; }
     ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -460,8 +463,6 @@ export class Renderer {
       const br = banner && !banner.hidden && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
       this.bannerBottom = br && br.height ? br.bottom + 10 : 0;
     }
-    // a short landscape screen fits the house between the banner and the hint, so the legend would sit on the rings
-    if (this.h <= 560) { ctx.restore(); return; }
     const py = Math.min(Math.max(narrow ? 104 : 96, this.bannerBottom || 0), this.h - 40);
     ctx.fillStyle = 'rgba(4,18,27,0.72)';
     ctx.beginPath();

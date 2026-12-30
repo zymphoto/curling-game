@@ -16,6 +16,7 @@ let lastMode = 'ai'; // the mode last started, so Space on the title repeats the
 let guide = true;
 let muted = false;
 let paused = false;
+let viewingHouse = false; // the end card's View house action hides the card so the settled rings can be inspected
 let sweepHeld = false;
 let mouseSweep = false;
 let fast = false;
@@ -153,7 +154,7 @@ let hudCache = {};
 // the title's .keys paragraph is the one copy of the desktop legend; coarse pointers swap in the touch legend
 const keysEl = typeof document !== 'undefined' ? document.querySelector('.keys') : null;
 const KEY_LEGEND = keysEl ? keysEl.textContent.trim() : '';
-const TOUCH_LEGEND = 'Drag across for line, up for more weight · lift to deliver · hold to sweep · buttons switch curl, fast-forward and pause';
+const TOUCH_LEGEND = 'Drag across for line, up for more weight · lift to deliver · hold to sweep · buttons switch curl, fast-forward (while a stone slides) and pause';
 const PAUSE_LEGEND = 'Enter or Esc resumes · M mute/unmute';
 function applyMute() {
   if (sfx.master) sfx.master.gain.value = muted ? 0 : 1;
@@ -164,7 +165,7 @@ function applyPointerHints() {
   const keys = document.querySelector('.keys');
   if (keys) keys.textContent = coarsePointer ? TOUCH_LEGEND : KEY_LEGEND;
   const pauseKeys = $('#pause-keys');
-  if (pauseKeys) pauseKeys.textContent = coarsePointer ? 'Tap Back to the rink · Mute sound toggles sound' : PAUSE_LEGEND;
+  if (pauseKeys) pauseKeys.textContent = coarsePointer ? 'Tap Back to the rink to resume · Sound button mutes or unmutes' : PAUSE_LEGEND;
   const foot = document.querySelector('.gauge-foot');
   if (foot) foot.textContent = coarsePointer ? 'Touch and hold the ice to sweep' : 'Hold Space to sweep';
   hudCache.hint = undefined; // the hint text depends on the pointer type
@@ -242,7 +243,7 @@ function updateHud() {
   switch (match.phase) {
     case 'aim': hint = aiTurn ? 'Halloway is lining up the shot…' : (coarsePointer ? 'Drag to aim · release to deliver' : 'Move the mouse to aim · click or Enter to deliver · Q/E curl · G guide'); break;
     case 'slide': hint = aiTurn ? "Halloway's stone is on its way…" : (coarsePointer ? 'Hold the ice to sweep · hold Fast to speed up' : 'Hold Space or the mouse button to sweep · F fast-forward'); break;
-    case 'endOver': hint = coarsePointer ? 'Tap Continue to keep playing' : 'Press Enter or Space to continue'; break;
+    case 'endOver': hint = viewingHouse ? (coarsePointer ? 'Tap the ice to return to the end card' : 'Click the ice or press any key to return to the end card') : (coarsePointer ? 'Tap Continue to keep playing' : 'Press Enter or Space to continue'); break;
     case 'complete': hint = coarsePointer ? 'Tap Back to the title' : 'Press Enter or Space to return to the title'; break;
     default: hint = '';
   }
@@ -348,11 +349,13 @@ function seedFromQuery(consume = true) {
       if (consume) querySeedUsed = true;
       return n;
     }
+    if (consume) console.warn(`Ignoring non-numeric seed "${raw}"`);
   }
   return (Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0;
 }
 function clearTransient() {
   demoHold = false;
+  viewingHouse = false;
   touchAiming = false;
   touchPointerId = null;
   sweepPointerId = null;
@@ -457,6 +460,7 @@ function bindInput() {
     if (e.pointerType === 'mouse' ? e.button !== 0 : (!e.isPrimary && !(isPlaying() && match.phase === 'slide' && sweepPointerId === null && (mode === 'two' || match.currentTeam === 'red')))) return;
     sfx.resume();
     if (demoHold) { demoHold = false; return; }
+    if (viewingHouse) { viewingHouse = false; showOverlay('end'); return; } // a click or tap on the ice brings the card back
     if (humanTurn()) {
       if (e.pointerType === 'mouse') {
         // a click with the mouse at rest keeps the line the arrow keys set; a moved mouse already aimed on pointermove
@@ -505,7 +509,7 @@ function bindInput() {
   // losing focus or hiding the tab puts a live match on the pause menu, so no shot is delivered unseen
   const leaveTable = () => {
     sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
-    if (isPlaying() && !demoHold) { paused = true; showOverlay('pause'); } // a held demo still is not a live match
+    if (isPlaying() && !demoHold && !viewingHouse) { paused = true; showOverlay('pause'); } // a held demo still or a house view is not a live match
   };
   window.addEventListener('blur', leaveTable);
   document.addEventListener('visibilitychange', () => { if (document.hidden) leaveTable(); });
@@ -517,6 +521,13 @@ function bindInput() {
     if (e.repeat && !e.code.startsWith('Arrow')) {
       // a held Enter or Space on a focused button would keep activating dialogs as focus moves between them
       if (onControl && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) e.preventDefault();
+      return;
+    }
+    if (viewingHouse) {
+      // any key brings the end card back over the settled house
+      viewingHouse = false;
+      showOverlay('end');
+      e.preventDefault();
       return;
     }
     switch (e.code) {
@@ -550,7 +561,7 @@ function bindInput() {
       case 'KeyF': if (isPlaying() && match.phase === 'slide') fast = true; break;
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':
-        if (overlay === 'end' || overlay === 'final') { advanceOverlay(); break; }
+        if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); break; }
         if (overlay === 'none' || overlay === 'pause') {
           paused = overlay === 'none';
           sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false;
@@ -597,6 +608,12 @@ function bindInput() {
     if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   });
   $('#final-again').addEventListener('click', () => { showTitle(); });
+  $('#end-view').addEventListener('click', () => {
+    if (!match || match.phase !== 'endOver' || overlay !== 'end') return;
+    viewingHouse = true;
+    showOverlay('none');
+    updateHud();
+  });
   $('#pause-resume').addEventListener('click', () => { sfx.resume(); paused = false; aiDelay = 0; showOverlay('none'); });
   $('#pause-mute').addEventListener('click', () => { muted = !muted; sfx.resume(); applyMute(); });
   $('#pause-menu').addEventListener('click', () => { showTitle(); });
@@ -725,7 +742,7 @@ function frame(now) {
   if (match && !paused && overlay === 'none' && !demoHold) update(dt);
   if (match) {
     renderer.updateCamera(match, dt);
-    if (overlay === 'none' && !paused && !demoHold && humanTurn() && syncAimToMouse) syncAimToMouse();
+    if (overlay === 'none' && !paused && !demoHold && humanTurn() && syncAimToMouse) { syncAimToMouse(); computePreview(); } // the trace follows the line the camera just reprojected
     renderer.drawAimMark = humanTurn() && !guide; // with the guide off, the release line is still marked
     renderer.draw({ match, time: now / 1000, preview, sweep: { active: match.sweeping, stamina: match.stamina }, trail });
     updateHud();
@@ -801,6 +818,7 @@ function applyDemo(name) {
       match.hammer = 'gold';
       match.endNumber = 4;
       match.phase = 'complete';
+      match.throwIndex = RULES.stonesPerTeam * 2 - 1; // the posed state is the last delivery of the match
       match.winner = 'red';
       match.message = 'Frostwick wins 5–2';
       updateHud();
