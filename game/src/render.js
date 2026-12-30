@@ -25,19 +25,18 @@ export class Renderer {
     const botPad = Math.max(short ? 36 : 0, bar > 0 ? bar + 6 : 0);
     const fitScale = short ? Math.max(12, (this.h - topPad - botPad) / 8.2) : this.h * 0.8 / 8.2;
     this.cam.scale = Math.min(fitScale, clearW / (sheetHalf * 2));
-    this.cam.y = short ? SHEET.farBack - (this.h * 0.86 - topPad) / this.cam.scale : 22.8;
-    if (!short && bar > 0) {
-      const hogY = this.h * 0.86 - (SHEET.farHog - this.cam.y) * this.cam.scale;
-      const limit = this.h - bar;
-      if (hogY > limit) this.cam.y -= (hogY - limit) / this.cam.scale;
-      // if lifting the hog line clear pushes the back of the house under the scoreboard, shrink to fit both
-      const headPad = 96;
-      const backY = this.h * 0.86 - (SHEET.farBack + SHEET.stoneRadius - this.cam.y) * this.cam.scale;
-      if (backY < headPad) {
-        const span = SHEET.farBack - SHEET.farHog + SHEET.stoneRadius * 2;
-        this.cam.scale = Math.max(12, (limit - headPad) / span);
-        this.cam.y = SHEET.farBack + SHEET.stoneRadius - (this.h * 0.86 - headPad) / this.cam.scale;
-      }
+    this.cam.y = 22.8;
+    // lift until the hog line clears the bottom limit, then shrink if the back of the house would sit under the
+    // banner: the same fit updateCamera uses, on mouse screens as well as touch ones
+    const headPad = 96;
+    const limit = this.h - botPad;
+    const hogY = this.h * 0.86 - (SHEET.farHog - this.cam.y) * this.cam.scale;
+    if (hogY > limit) this.cam.y -= (hogY - limit) / this.cam.scale;
+    const backY = this.h * 0.86 - (SHEET.farBack + SHEET.stoneRadius - this.cam.y) * this.cam.scale;
+    if (backY < headPad) {
+      const span = SHEET.farBack - SHEET.farHog + SHEET.stoneRadius * 2;
+      this.cam.scale = Math.max(12, Math.min((limit - headPad) / span, clearW / (sheetHalf * 2)));
+      this.cam.y = SHEET.farBack + SHEET.stoneRadius - (this.h * 0.86 - headPad) / this.cam.scale;
     }
   }
 
@@ -115,22 +114,18 @@ export class Renderer {
     } else if (match.phase === 'aim' || match.phase === 'endOver' || match.phase === 'complete') {
       ty = 22.8;
       ts = houseScale;
-      if (short) {
-        // put the back line just under the banner so the whole house and the hog line stay in view
-        ty = SHEET.farBack - (this.h * 0.86 - topPad) / ts;
-      } else if (bar > 0) {
-        // the touch bar lies over the bottom of the sheet: lift the view until the hog line clears it, and if that
-        // pushes the back of the house under the scoreboard, shrink so the whole house fits between them
-        const hogY = this.h * 0.86 - (SHEET.farHog - ty) * ts;
-        const limit = this.h - bar;
-        if (hogY > limit) ty -= (hogY - limit) / ts;
-        const headPad = 96;
-        const backY = this.h * 0.86 - (SHEET.farBack + SHEET.stoneRadius - ty) * ts;
-        if (backY < headPad) {
-          const span = SHEET.farBack - SHEET.farHog + SHEET.stoneRadius * 2;
-          ts = Math.max(12, (limit - headPad) / span);
-          ty = SHEET.farBack + SHEET.stoneRadius - (this.h * 0.86 - headPad) / ts;
-        }
+      // the scoreboard and banner sit over the top of the sheet and the touch bar over the bottom: lift the view
+      // until the hog line clears the bottom limit, and if that pushes the back of the house under the banner,
+      // shrink so the whole house fits between the head pad and the bottom limit on any screen, mouse or touch
+      const headPad = 96;
+      const limit = this.h - botPad;
+      const hogY = this.h * 0.86 - (SHEET.farHog - ty) * ts;
+      if (hogY > limit) ty -= (hogY - limit) / ts;
+      const backY = this.h * 0.86 - (SHEET.farBack + SHEET.stoneRadius - ty) * ts;
+      if (backY < headPad) {
+        const span = SHEET.farBack - SHEET.farHog + SHEET.stoneRadius * 2;
+        ts = Math.max(12, Math.min((limit - headPad) / span, clearW / (sheetHalf * 2)));
+        ty = SHEET.farBack + SHEET.stoneRadius - (this.h * 0.86 - headPad) / ts;
       }
     } else {
       ty = this.cam.y;
@@ -390,7 +385,7 @@ export class Renderer {
       const endPt = preview.path[preview.path.length - 1];
       // eligibility uses the trailing edge (y - r must be past the hog line), not the centre
       const pastHog = endPt.y - SHEET.stoneRadius >= SHEET.farHog;
-      const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius >= SHEET.halfWidth - 0.02; // also a corner exit over the side board
+      const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius >= SHEET.halfWidth - 0.02; // any exit over the side board, at the back or further up
       const text = stays
         ? (pastHog && endPt.y < SHEET.farHog + 1.5 + SHEET.stoneRadius ? 'Just past the hog' : 'Ends in play')
         : (pastHog ? (sideOut ? 'Out at the side' : 'Through the house') : 'Short of hog');

@@ -25,6 +25,10 @@ const TYPES: Record<string, string> = {
 };
 
 createServer((req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.writeHead(405, { allow: 'GET, HEAD' }).end('method not allowed');
+    return;
+  }
   let wanted: string;
   try {
     wanted = decodeURIComponent(new URL(req.url ?? '/', 'http://localhost').pathname);
@@ -41,6 +45,10 @@ createServer((req, res) => {
   let bytes: number;
   try {
     const st = statSync(file);
+    if (st.isDirectory()) {
+      res.writeHead(301, { location: wanted + '/' }).end();
+      return;
+    }
     if (!st.isFile()) throw new Error('not a file');
     bytes = st.size;
   } catch {

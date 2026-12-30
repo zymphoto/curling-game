@@ -19,6 +19,7 @@ let paused = false;
 let sweepHeld = false;
 let mouseSweep = false;
 let fast = false;
+let syncAimToMouse = null; // set by bindInput; re-aims the mouse line while the aim camera is still easing
 let preview = null;
 let previewKey = '';
 let trail = [];
@@ -114,6 +115,7 @@ const sfx = {
     this.sweepNode = src;
   },
   chime() {
+    if (muted) return;
     this.tone(440, 0.12, 'triangle', 0.2);
     setTimeout(() => { if (!muted) this.tone(660, 0.12, 'triangle', 0.2); }, 150);
   }
@@ -258,6 +260,13 @@ function updateHud() {
     const fb = $('#touch-fast');
     if (fb) fb.hidden = !showFast;
     hudCache.showFast = showFast;
+  }
+  // Curl only acts on your own aiming turn, so it reads as disabled while the AI lines up or a stone is running
+  const curlOff = !humanTurn();
+  if (hudCache.curlOff !== curlOff) {
+    const cb = $('#touch-curl');
+    if (cb) cb.disabled = curlOff;
+    hudCache.curlOff = curlOff;
   }
 }
 
@@ -428,10 +437,19 @@ function bindInput() {
   };
   // Mouse: move to aim, press to deliver and keep holding to sweep. Touch and pen: drag to aim, lift to deliver, hold to sweep.
   const turnKey = () => matchSerial + ':' + match.endNumber + ':' + match.throwIndex + ':' + match.currentTeam;
-  const lastMouse = { x: null, y: null, turn: '' }; // where the mouse was last aimed this turn, so a still click keeps the keyboard line
+  const lastMouse = { x: null, y: null, turn: '', cam: '', keys: false }; // where the mouse was last aimed this turn, so a still click keeps the keyboard line
+  const camKey = () => renderer.cam.scale.toFixed(4) + ',' + renderer.cam.y.toFixed(4);
+  // while the aim camera is still easing in after a slide, re-aim from the mouse each frame so the chosen line stays
+  // under the cursor; the arrow keys set lastMouse.keys, so a keyboard line is never pulled back to the mouse
+  syncAimToMouse = () => {
+    if (lastMouse.x === null || lastMouse.keys || lastMouse.turn !== turnKey() || !humanTurn()) return;
+    if (lastMouse.cam === camKey()) return;
+    lastMouse.cam = camKey();
+    aimFrom({ clientX: lastMouse.x, clientY: lastMouse.y });
+  };
   canvas.addEventListener('pointermove', (e) => {
     if (!humanTurn()) return;
-    if (e.pointerType === 'mouse') { lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey(); }
+    if (e.pointerType === 'mouse') { lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey(); lastMouse.cam = camKey(); lastMouse.keys = false; }
     if (e.pointerType === 'mouse' || (touchAiming && e.pointerId === touchPointerId)) aimFrom(e);
   });
   canvas.addEventListener('pointerdown', (e) => {
@@ -444,7 +462,7 @@ function bindInput() {
         // a click with the mouse at rest keeps the line the arrow keys set; a moved mouse already aimed on pointermove
         // a still click keeps the keyboard line only within the same turn; a new turn starts from the reset shot
         if (lastMouse.x !== e.clientX || lastMouse.y !== e.clientY || lastMouse.turn !== turnKey()) aimFrom(e);
-        lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey();
+        lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey(); lastMouse.cam = camKey(); lastMouse.keys = false;
         deliver();
         mouseSweep = true; // keeping the button down keeps the broom going
         sweepPointerId = e.pointerId;
@@ -487,7 +505,7 @@ function bindInput() {
   // losing focus or hiding the tab puts a live match on the pause menu, so no shot is delivered unseen
   const leaveTable = () => {
     sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
-    if (isPlaying()) { paused = true; showOverlay('pause'); }
+    if (isPlaying() && !demoHold) { paused = true; showOverlay('pause'); } // a held demo still is not a live match
   };
   window.addEventListener('blur', leaveTable);
   document.addEventListener('visibilitychange', () => { if (document.hidden) leaveTable(); });
@@ -522,12 +540,12 @@ function bindInput() {
         }
         break;
       // Shift gives finer steps: 1 cm of line (instead of 8 cm) and 0.005 of weight (instead of 0.02)
-      case 'ArrowLeft': if (humanTurn()) match.shot.x = round3(clamp(match.shot.x - (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6)); break;
-      case 'ArrowRight': if (humanTurn()) match.shot.x = round3(clamp(match.shot.x + (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6)); break;
-      case 'ArrowUp': if (humanTurn()) match.shot.weight = round3(clamp(match.shot.weight + (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); break;
-      case 'ArrowDown': if (humanTurn()) match.shot.weight = round3(clamp(match.shot.weight - (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); break;
-      case 'KeyQ': if (humanTurn()) match.shot.spin = -1; break;
-      case 'KeyE': if (humanTurn()) match.shot.spin = 1; break;
+      case 'ArrowLeft': if (humanTurn()) { match.shot.x = round3(clamp(match.shot.x - (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6)); lastMouse.keys = true; } break;
+      case 'ArrowRight': if (humanTurn()) { match.shot.x = round3(clamp(match.shot.x + (e.shiftKey ? 0.01 : 0.08), -1.6, 1.6)); lastMouse.keys = true; } break;
+      case 'ArrowUp': if (humanTurn()) { match.shot.weight = round3(clamp(match.shot.weight + (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); lastMouse.keys = true; } break;
+      case 'ArrowDown': if (humanTurn()) { match.shot.weight = round3(clamp(match.shot.weight - (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); lastMouse.keys = true; } break;
+      case 'KeyQ': if (humanTurn()) { match.shot.spin = -1; lastMouse.keys = true; } break;
+      case 'KeyE': if (humanTurn()) { match.shot.spin = 1; lastMouse.keys = true; } break;
       case 'KeyG': if (isPlaying()) { guide = !guide; preview = null; previewKey = ''; } break;
       case 'KeyF': if (isPlaying() && match.phase === 'slide') fast = true; break;
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
@@ -545,6 +563,7 @@ function bindInput() {
       case 'NumpadEnter':
         if (onControl) break; // a focused button handles its own Enter activation
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); }
+        else if (overlay === 'title') { e.preventDefault(); $('#' + (lastMode === 'two' ? 'start-two' : 'start-ai')).click(); }
         else if (overlay === 'pause') { paused = false; aiDelay = 0; showOverlay('none'); e.preventDefault(); }
         else if (humanTurn()) deliver();
         break;
@@ -613,7 +632,7 @@ function bindInput() {
       if (!e.repeat) startFast();
     });
     fastBtn.addEventListener('keyup', (e) => {
-      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') stopFast();
+      if (e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') { stopFast(); fastBtn.blur(); }
     });
     fastBtn.addEventListener('blur', stopFast);
   }
@@ -706,6 +725,7 @@ function frame(now) {
   if (match && !paused && overlay === 'none' && !demoHold) update(dt);
   if (match) {
     renderer.updateCamera(match, dt);
+    if (overlay === 'none' && !paused && !demoHold && humanTurn() && syncAimToMouse) syncAimToMouse();
     renderer.drawAimMark = humanTurn() && !guide; // with the guide off, the release line is still marked
     renderer.draw({ match, time: now / 1000, preview, sweep: { active: match.sweeping, stamina: match.stamina }, trail });
     updateHud();
@@ -733,7 +753,7 @@ function applyDemo(name) {
         createStone(103, 'red', -0.95, 29.1, 0, 0, 1),
         createStone(104, 'gold', 1.1, 27.4, 0, 0, -1)
       ];
-      match.stones.forEach(s => { s.moving = false; s.live = true; });
+      match.stones.forEach(s => { s.moving = false; s.live = true; s.spin = 0; }); // stones at rest carry no spin
       match.nextId = 105;
       match.shot = { x: -0.55, weight: 0.47, spin: 1 };
       match.message = 'End 3 · Frostwick to throw';
@@ -751,6 +771,7 @@ function applyDemo(name) {
         createStone(201, 'gold', 0.15, 28.4, 0, 0, 1),
         createStone(202, 'red', -0.4, 28.9, 0, 0, -1)
       ];
+      match.stones.forEach(s => { s.spin = 0; }); // the stones already at rest carry no spin
       match.nextId = 203;
       match.shot = { x: -0.3, weight: 0.5, spin: 1 };
       match.deliver({ noVariance: true });
@@ -768,7 +789,7 @@ function applyDemo(name) {
       // the loop also ends early if the stone comes to rest; the pinned ice and seed make this pose reproducible
       // only the frozen pose is held as moving (so the glow stays up); a stone that really stopped stays stopped
       if (stone && posed) stone.moving = true;
-      match.sweeping = sweeping && match.stamina > 0;
+      match.sweeping = posed && sweeping && match.stamina > 0; // only the held pose sweeps; a stone that really stopped is not
       if (stone) stone.sweeping = match.sweeping;
       match.message = 'End 2 · Frostwick sweeping a draw';
       demoHold = true; // hold the posed frame so the sweeping glow stays up for the capture

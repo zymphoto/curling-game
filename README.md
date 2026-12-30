@@ -27,14 +27,14 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Mouse move | Aim: horizontal position sets the line, height sets the weight |
 | Click | Deliver the stone during a human aiming turn; keep the button down to sweep |
 | Enter | Deliver the stone during a human aiming turn |
-| Left / Right, Up / Down | Fine-tune line and weight from the keyboard (hold Shift for 1 cm line and 0.005 weight steps) |
+| Left / Right, Up / Down | Fine-tune line and weight from the keyboard: 8 cm of line and 0.02 of weight per press, or 1 cm and 0.005 with Shift held |
 | Q / E | Curl left / curl right |
 | Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
 | Touch | Drag to aim, lift to deliver, hold to sweep; on-screen buttons switch curl, hold Fast to speed a slide up, and pause |
 | G | Toggle the aim guide (predicted path) |
 | F (hold) | Fast-forward the slide |
 | M (or Mute sound in the pause menu) | Mute / unmute |
-| Esc | Pause and resume |
+| Esc | Pause and resume; also continues from an end card and returns to the title from the final card |
 | Enter / Space | Continue from an end card; return to the title from the final card; resume from the pause menu (Enter also delivers, and Space is the sweep key) |
 
 The broom only bites while the delivered stone is still moving faster than about 1.8 m/s, and it bites at full strength once the stone is above about 6.8 m/s; sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
