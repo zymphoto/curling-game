@@ -221,7 +221,7 @@ function updateHud() {
   if (hudCache.message !== match.message) { $('#banner').textContent = match.message; hudCache.message = match.message; }
   // the gauge belongs to a throw: behind an end card or the final card it reads blank instead of the last shot
   // paused, behind a dialog, or the AI still choosing its shot: the gauge reads blank
-  const liveThrow = isPlaying() && (match.phase === 'slide' || (match.phase === 'aim' && (mode === 'two' || match.currentTeam === 'red')));
+  const liveThrow = isPlaying() && (mode === 'two' || match.currentTeam === 'red') && (match.phase === 'slide' || match.phase === 'aim'); // the AI's stone keeps the gauge at —
   const weight = liveThrow ? (match.shot?.weight ?? 0) : 0;
   const band = liveThrow ? weightBandOf(weight).name : '—';
   if (hudCache.band !== band) { $('#weight-band').textContent = band; hudCache.band = band; }
@@ -246,12 +246,13 @@ function updateHud() {
   const stoneTxt = match.phase === 'aim' || match.phase === 'slide' ? `Stone ${stoneNo}/${RULES.stonesPerTeam}` : endLabel(match.endNumber);
   if (hudCache.stoneTxt !== stoneTxt) { const chip = $('#stone-chip'); if (chip) chip.textContent = stoneTxt; hudCache.stoneTxt = stoneTxt; }
   const curlTxt = match.shot && match.shot.spin < 0 ? 'Curl ↺' : 'Curl ↻';
-  if (hudCache.curlTxt !== curlTxt) {
+  const curlChipTxt = mode === 'ai' && match.currentTeam === 'gold' && (match.phase === 'aim' || match.phase === 'slide') ? '—' : curlTxt;
+  if (hudCache.curlTxt !== curlChipTxt) {
     const btn = $('#touch-curl');
     if (btn) { btn.textContent = curlTxt; btn.setAttribute('aria-label', match.shot && match.shot.spin < 0 ? 'Switch curl direction, currently curling left' : 'Switch curl direction, currently curling right'); }
     const chip = $('#curl-chip');
-    if (chip) chip.textContent = curlTxt;
-    hudCache.curlTxt = curlTxt;
+    if (chip) chip.textContent = curlChipTxt;
+    hudCache.curlTxt = curlChipTxt;
   }
   // hint based on phase
   const aiTurn = mode === 'ai' && match.currentTeam === 'gold';
@@ -490,8 +491,8 @@ function bindInput() {
   };
   canvas.addEventListener('pointermove', (e) => {
     if (!humanTurn()) return;
-    if (e.pointerType === 'mouse') { lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey(); lastMouse.cam = camKey(); lastMouse.keys = false; }
-    if (e.pointerType === 'mouse' || (touchAiming && e.pointerId === touchPointerId)) aimFrom(e);
+    if (touchAiming) { if (e.pointerId === touchPointerId) aimFrom(e); return; } // the touch aim owns the line; mouse moves wait
+    if (e.pointerType === 'mouse') { lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey(); lastMouse.cam = camKey(); lastMouse.keys = false; aimFrom(e); }
   });
   canvas.addEventListener('pointerdown', (e) => {
     // a second finger is allowed while your own stone slides, so Fast and the broom can be held together
@@ -501,6 +502,7 @@ function bindInput() {
     if (viewingHouse) { viewingHouse = false; showOverlay('end'); return; } // a click or tap on the ice brings the card back
     if (humanTurn()) {
       if (e.pointerType === 'mouse') {
+        if (touchAiming) return; // a mouse click never delivers a throw a finger is still aiming
         // a click with the mouse at rest keeps the line the arrow keys set; a moved mouse already aimed on pointermove
         // a still click keeps the keyboard line only within the same turn; a new turn starts from the reset shot
         if (lastMouse.x !== e.clientX || lastMouse.y !== e.clientY || lastMouse.turn !== turnKey()) aimFrom(e);
@@ -517,9 +519,9 @@ function bindInput() {
         capture(e);
       }
     } else if (isPlaying() && match.phase === 'slide' && (mode === 'two' || match.currentTeam === 'red')) {
-      if (e.pointerType === 'mouse') mouseSweep = true;
-      else sweepPointerId = e.pointerId; // mouse and touch hold the broom independently
-      capture(e); // keep the broom with this pointer even if it slides off the canvas
+      // mouse and touch hold the broom independently; the first finger or pen keeps it until it lifts
+      if (e.pointerType === 'mouse') { mouseSweep = true; capture(e); }
+      else if (sweepPointerId === null) { sweepPointerId = e.pointerId; capture(e); }
     }
   });
   canvas.addEventListener('pointerup', (e) => {
@@ -587,7 +589,7 @@ function bindInput() {
           e.preventDefault();
           $('#' + (lastMode === 'two' ? 'start-two' : 'start-ai')).click();
         } else {
-          if (isPlaying()) { spaceDown = true; sweepHeld = true; } // held from the aim, the broom is already down at release; spaceDown survives an AI slide
+          if (isPlaying() && !demoHold) { spaceDown = true; sweepHeld = true; } // held from the aim, the broom is already down at release; spaceDown survives an AI slide
           e.preventDefault();
         }
         break;
@@ -598,7 +600,7 @@ function bindInput() {
       case 'ArrowDown': if (humanTurn()) { match.shot.weight = round3(clamp(match.shot.weight - (e.shiftKey ? 0.005 : 0.02), 0.05, 1)); lastMouse.keys = true; } break;
       case 'KeyQ': if (humanTurn()) { match.shot.spin = -1; lastMouse.keys = true; } break;
       case 'KeyE': if (humanTurn()) { match.shot.spin = 1; lastMouse.keys = true; } break;
-      case 'KeyG': if (isPlaying() && match.phase === 'aim') { guide = !guide; preview = null; previewKey = ''; } break;
+      case 'KeyG': if (humanTurn()) { guide = !guide; preview = null; previewKey = ''; } break; // humanTurn is true only in aim, never during the AI's beat
       case 'KeyF': if (isPlaying()) { keyFast = true; syncFast(); } break; // armed from the aim too, so holding F from the release fast-forwards the slide
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':

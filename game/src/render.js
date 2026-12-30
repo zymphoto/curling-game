@@ -28,7 +28,7 @@ export class Renderer {
     this.cam.y = 22.8;
     // lift until the hog line clears the bottom limit, then shrink if the back of the house would sit under the
     // banner: the same fit updateCamera uses, on mouse screens as well as touch ones
-    const headPad = 96;
+    const headPad = Math.max(96, this.bannerFloor() + 6); // same banner-aware pad as updateCamera
     const limit = this.h - botPad;
     const hogY = this.h * 0.86 - (SHEET.farHog - this.cam.y) * this.cam.scale;
     if (hogY > limit) this.cam.y -= (hogY - limit) / this.cam.scale;
@@ -84,10 +84,12 @@ export class Renderer {
     return rect.height ? this.h - rect.top + 10 : 0;
   }
   // Height of the hint pill over the bottom of the canvas; the camera keeps the hog line and the guards above it.
+  // the title hides the banner and hint with CSS (body.title-open), not the hidden attribute, so cache on that too
+  titleOpenKey() { return typeof document !== 'undefined' && document.body && document.body.classList.contains('title-open') ? 'T' : ''; }
   hintReserve() {
     const el = typeof document !== 'undefined' ? document.getElementById('hint') : null;
     if (!el || !el.getBoundingClientRect) return 0;
-    const key = this.w + '|' + this.h + '|' + el.textContent + '|' + (el.hidden ? '~' : '');
+    const key = this.w + '|' + this.h + '|' + el.textContent + '|' + (el.hidden ? '~' : '') + this.titleOpenKey();
     if (this.hintHKey !== key) {
       this.hintHKey = key;
       const rect = el.getBoundingClientRect();
@@ -100,7 +102,7 @@ export class Renderer {
   hintExtra() {
     const el = typeof document !== 'undefined' ? document.getElementById('hint') : null;
     if (!el || !el.getBoundingClientRect || !el.textContent) return 0;
-    const key = this.w + '|' + this.h + '|' + el.textContent + '|' + (el.hidden ? '~' : '');
+    const key = this.w + '|' + this.h + '|' + el.textContent + '|' + (el.hidden ? '~' : '') + this.titleOpenKey();
     if (this.hintKey !== key) {
       this.hintKey = key;
       const rect = el.getBoundingClientRect();
@@ -112,7 +114,7 @@ export class Renderer {
   bannerFloor() {
     const banner = typeof document !== 'undefined' ? document.getElementById('banner') : null;
     if (!banner || !banner.getBoundingClientRect) return 0;
-    const key = this.w + '|' + this.h + '|' + (banner.hidden ? '~' : '') + banner.textContent;
+    const key = this.w + '|' + this.h + '|' + (banner.hidden ? '~' : '') + banner.textContent + this.titleOpenKey();
     if (this.bFloorKey !== key) {
       this.bFloorKey = key;
       const r = banner.getBoundingClientRect();
@@ -379,6 +381,7 @@ export class Renderer {
     const ctx = this.ctx;
     ctx.save();
     ctx.setLineDash([7, 8]);
+    ctx.lineCap = 'round'; // round dash ends, so the guide reads as one line on every browser
     const first = this.toScreen(preview.path[0].x, preview.path[0].y);
     ctx.beginPath();
     ctx.moveTo(first.x, first.y);
@@ -396,6 +399,7 @@ export class Renderer {
     ctx.lineWidth = 3;
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.lineCap = 'butt';
     // where the shot ends: a ring when the stone stays in play, a cross when it leaves the sheet
     const last = this.toScreen(preview.path[preview.path.length - 1].x, preview.path[preview.path.length - 1].y);
     const stays = preview.final.some(s => s.id === 'trace');
@@ -425,7 +429,7 @@ export class Renderer {
       const sideOut = Math.abs(endPt.x) + SHEET.stoneRadius > SHEET.halfWidth; // the same boundary removeDead uses: only a stone past the side board is out
       const text = stays
         ? (pastHog && endPt.y < SHEET.farHog + 1.5 + SHEET.stoneRadius ? 'Just past the hog' : 'Ends in play')
-        : (sideOut ? 'Out at the side' : (pastHog ? 'Through the house' : 'Short of hog'));
+        : (sideOut ? 'Out at the side' : (pastHog ? 'Through the back' : 'Short of hog'));
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
@@ -504,7 +508,8 @@ export class Renderer {
       const br = banner && !banner.hidden && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
       this.bannerBottom = br && br.height ? br.bottom + 10 : 0;
     }
-    const py = Math.min(Math.max(narrow ? 104 : 96, (this.bannerBottom || 0) + 4), this.h - 40);
+    const py = Math.max(narrow ? 104 : 96, (this.bannerBottom || 0) + 4);
+    if (py > this.h - 40) { ctx.restore(); return; } // a banner this tall would sit on the legend: leave the legend out
     ctx.fillStyle = 'rgba(4,18,27,0.72)';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);
