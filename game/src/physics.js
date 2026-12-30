@@ -39,7 +39,17 @@ export function sweepEffectAt(spd) {
   return _clamp((spd - PHYS.sweepSlowTo) / (PHYS.sweepSlowFrom - PHYS.sweepSlowTo), 0, 1);
 }
 
+// A 120 Hz step carries a fast takeout nearly 10 cm, enough for two stones to graze past each other between
+// collision checks; the step is split so no stone moves more than 3 cm per check. Live play and traceShot share it.
 export function stepWorld(stones, dt, ice, sweep) {
+  let vmax = 0;
+  for (const s of stones) if (s.live && s.moving) vmax = Math.max(vmax, speed(s.vx, s.vy));
+  const sub = Math.max(1, Math.min(4, Math.ceil(vmax * dt / 0.03)));
+  let impact = 0;
+  for (let k = 0; k < sub; k++) impact = Math.max(impact, stepOnce(stones, dt / sub, ice, sweep));
+  return impact;
+}
+function stepOnce(stones, dt, ice, sweep) {
   let maxImpact = 0;
   // advance each moving stone
   for (const s of stones) {
@@ -224,6 +234,6 @@ export function traceShot(stones, shot, ice, opts = {}) {
   if (!last || Math.hypot(last.x - stone.x, last.y - stone.y) > 1e-4) {
     path.push({ x: stone.x, y: stone.y, t: time });
   }
-  const final = clones.filter(s => s.live).map(s => ({ id: s.id, team: s.team, x: s.x, y: s.y }));
+  const final = clones.filter(s => s.live).map(s => ({ id: s.id, team: s.team, x: s.x, y: s.y, live: true, crossedHog: s.crossedHog, moving: s.moving }));
   return { path, final };
 }

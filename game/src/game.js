@@ -15,6 +15,8 @@ function other(team) { return team === 'red' ? 'gold' : 'red'; }
 export function endLabel(n) { return n > RULES.ends ? `Extra end ${n - RULES.ends}` : `End ${n}`; }
 // Closest-stone comparisons closer than this are a tie; one tolerance is used for every comparison.
 const CLOSE_EPS = 1e-4;
+// One degree of release angle shifts the draw by about 0.49 m at the far house (28.3 m * tan 1 degree).
+const ANGLE_ERROR_M_PER_DEG = 0.49;
 
 export class Match {
   constructor({ seed, difficulty = 'provincial', mode = 'ai' } = {}) {
@@ -255,7 +257,7 @@ export class Match {
     // evaluate against the same house rules as the match
     const far = SHEET.farTee;
     let score = 0;
-    const finalStones = pred.final.map(s => ({ ...s, live: true }));
+    const finalStones = pred.final; // traceShot returns live stones with their full state
     const result = Match.evaluateStones(finalStones);
     const own = match.currentTeam;
     const opp = other(own);
@@ -289,8 +291,9 @@ export class Match {
       const goldFinal = match.total('gold') + gainGold;
       const ownFinal = own === 'red' ? redFinal : goldFinal;
       const oppFinal = own === 'red' ? goldFinal : redFinal;
+      const extraLeft = match.endNumber < RULES.ends + RULES.maxExtraEnds; // another extra end can still be played
       if (ownFinal > oppFinal) score += 30;
-      else if (ownFinal === oppFinal) score += 6; // level means another extra end, not a loss
+      else if (ownFinal === oppFinal) score += extraLeft ? 6 : 0; // level with an extra end left is not a loss
       else score -= 30;
     }
     return score;
@@ -301,8 +304,8 @@ export class Match {
     if (!best) return { x: 0, weight: 0.55, spin: 1 };
     const diff = DIFFICULTY[match.difficulty];
     const shot = { x: best.x, weight: best.weight, spin: best.spin };
-    // apply difficulty errors (angleError in degrees → metres approx)
-    const angleErrMetres = diff.angleError * 0.49;
+    // apply difficulty errors (angleError in degrees, converted to metres at the house)
+    const angleErrMetres = diff.angleError * ANGLE_ERROR_M_PER_DEG;
     shot.x += (match.rng() - 0.5) * 2 * angleErrMetres;
     shot.weight += (match.rng() - 0.5) * 2 * diff.weightError;
     shot.x = Math.max(-1.6, Math.min(1.6, shot.x));

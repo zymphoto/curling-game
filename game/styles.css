@@ -290,7 +290,9 @@ button.primary { font-weight: 600; padding: 0.55rem 1.3rem; }
 /* HUD layers never intercept pointer input meant for the ice */
 #scoreboard, #banner, #gauge, #hint { pointer-events: none; }
 /* the title screen carries its own look: the in-match HUD steps aside instead of showing an old score */
-body.title-open #scoreboard, body.title-open #gauge, body.title-open #banner, body.title-open #hint, body.title-open #touch-controls { display: none; }
+body.title-open #scoreboard, body.title-open #banner, body.title-open #hint, body.title-open #touch-controls { display: none; }
+/* the gauge is only hidden, not removed: its width still sizes the sheet, so the camera does not zoom when a match starts */
+body.title-open #gauge { visibility: hidden; }
 
 /* On-screen touch buttons, shown only for coarse pointers */
 #touch-controls { position: absolute; left: 50%; bottom: 3.1rem; transform: translateX(-50%); display: flex; gap: 0.5rem; z-index: 3; }
@@ -307,7 +309,8 @@ body.title-open #scoreboard, body.title-open #gauge, body.title-open #banner, bo
 /* Narrow screens: kept last so these sizes win over the base type rules */
 @media (max-width: 720px) {
   /* teams on the first row, the running ends on a second row of their own that scrolls if it must */
-  #scoreboard { top: 0.4rem; flex-wrap: wrap; justify-content: center; column-gap: 0.6rem; row-gap: 0.15rem; padding: 0.25rem 0.5rem; font-size: 0.78rem; max-width: 96vw; }
+  /* left: 50% leaves shrink-to-fit only half the viewport, so give the scoreboard its width explicitly */
+  #scoreboard { top: 0.4rem; flex-wrap: wrap; justify-content: center; column-gap: 0.6rem; row-gap: 0.15rem; padding: 0.25rem 0.5rem; font-size: 0.78rem; width: 96vw; max-width: 96vw; box-sizing: border-box; }
   #scoreboard .team { gap: 0.3rem; }
   .ends { order: 3; flex-basis: 100%; justify-content: safe center; gap: 0.15rem; overflow-x: auto; scrollbar-width: none; pointer-events: auto; touch-action: pan-x; }
   .ends::-webkit-scrollbar { display: none; }

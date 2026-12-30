@@ -15,7 +15,7 @@ Curling under the northern lights: four ends, eight stones a side, a hammer to d
 The game is the `game/` folder: static files only. It loads ES modules, so serve it over http rather than opening the file directly.
 
 ```
-node serve.ts          # http://localhost:8080  (needs Node 22.18 or newer)
+node serve.ts          # http://localhost:8080  (needs Node 22.18 or newer: built-in type stripping, no flags or package.json)
 ```
 
 Any static server works too, for example `python3 -m http.server 8080` inside `game/`. Then open the page in a modern browser and pick a difficulty and a mode: one player against the AI (Frostwick is you, Halloway is the AI) or two players on one keyboard and mouse. Desktop Chrome at 1280x800 or larger shows the full layout; phones and tablets get a compact layout with on-screen touch buttons, and the HUD follows a pointer change mid-session.
@@ -35,7 +35,7 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | F (hold) | Fast-forward the slide |
 | M (or Mute sound in the pause menu) | Mute / unmute |
 | Esc | Pause and resume |
-| Enter / Space | Continue from an end card or the final card |
+| Enter / Space | Continue from an end card; return to the title from the final card (Enter also delivers, and Space is the sweep key) |
 
 The broom only bites while the delivered stone is still moving faster than about 1.8 m/s, and it bites at full strength once the stone is above about 6.8 m/s; sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
 ## Rules

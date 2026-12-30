@@ -145,7 +145,9 @@ function showOverlay(name) {
 }
 
 let hudCache = {};
-const KEY_LEGEND = 'Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune (Shift finer) · Q/E curl · G guide · F (hold) fast-forward · M mute/unmute · Esc pause';
+// the title's .keys paragraph is the one copy of the desktop legend; coarse pointers swap in the touch legend
+const keysEl = typeof document !== 'undefined' ? document.querySelector('.keys') : null;
+const KEY_LEGEND = keysEl ? keysEl.textContent.trim() : '';
 const TOUCH_LEGEND = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl and pause';
 function applyMute() {
   if (sfx.master) sfx.master.gain.value = muted ? 0 : 1;
@@ -193,14 +195,17 @@ function updateHud() {
     hudCache.endKey = endKey;
   }
   if (hudCache.message !== match.message) { $('#banner').textContent = match.message; hudCache.message = match.message; }
-  const weight = match.shot?.weight ?? 0;
-  const band = weightBandOf(weight).name;
+  // the gauge belongs to a throw: behind an end card or the final card it reads blank instead of the last shot
+  const liveThrow = match.phase === 'aim' || match.phase === 'slide';
+  const weight = liveThrow ? (match.shot?.weight ?? 0) : 0;
+  const band = liveThrow ? weightBandOf(weight).name : '—';
   if (hudCache.band !== band) { $('#weight-band').textContent = band; hudCache.band = band; }
-  const weightVal = weight.toFixed(2);
+  // up to three decimals, so a Shift step of 0.005 always changes the number
+  const weightVal = liveThrow ? String(Math.round(weight * 1000) / 1000) : '—';
   if (hudCache.weightVal !== weightVal) { $('#weight-value').textContent = weightVal; hudCache.weightVal = weightVal; }
-  const speedTxt = (speedFromWeight(weight).toFixed(2) + ' m/s');
+  const speedTxt = liveThrow ? (speedFromWeight(weight).toFixed(2) + ' m/s') : '';
   if (hudCache.speedTxt !== speedTxt) { $('#weight-meta').textContent = speedTxt; hudCache.speedTxt = speedTxt; }
-  const weightPct = (weight * 100).toFixed(1) + '%';
+  const weightPct = liveThrow ? (weight * 100).toFixed(1) + '%' : '0%';
   if (hudCache.weightPct !== weightPct) { $('#weight-fill').style.height = weightPct; hudCache.weightPct = weightPct; }
   const iceTxt = match.ice > 1.025 ? 'Ice · Heavy' : match.ice < 0.975 ? 'Ice · Keen' : 'Ice · True';
   if (hudCache.iceTxt !== iceTxt) { $('#ice-chip').textContent = iceTxt; hudCache.iceTxt = iceTxt; }
@@ -299,6 +304,8 @@ function updateFinalCard() {
   for (const label of ['', ...Array.from({ length: cols }, (_, i) => (i + 1 > RULES.ends ? `E${i + 1 - RULES.ends}` : String(i + 1))), 'Total']) {
     const th = document.createElement('th');
     th.textContent = label;
+    // E1, E2 are abbreviations for the "Extra end 1" the HUD and banner use
+    if (/^E\d+$/.test(label)) th.title = `Extra end ${label.slice(1)}`;
     head.appendChild(th);
   }
   for (const team of ['red', 'gold']) {
@@ -350,7 +357,7 @@ function clearTransient() {
 function startMatch(m, diff, opts) {
   mode = m;
   difficulty = diff;
-  lastMode = m;
+  if (!(opts && opts.boot)) lastMode = m; // the title backdrop must not overwrite the player's last choice
   match = new Match({ seed: seedFromQuery(!(opts && opts.boot)), difficulty: diff, mode: m });
   match.start();
   paused = false;
@@ -407,6 +414,10 @@ function bindInput() {
     match.shot.weight = clamp(ny, 0.05, 1);
   };
   const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ } };
+  const insideCanvas = (e) => {
+    const rect = canvas.getBoundingClientRect();
+    return e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
+  };
   // Mouse: move to aim, press to deliver and keep holding to sweep. Touch and pen: drag to aim, lift to deliver, hold to sweep.
   const lastMouse = { x: null, y: null }; // where the mouse was last aimed, so a still click keeps the keyboard line
   canvas.addEventListener('pointermove', (e) => {
@@ -415,8 +426,8 @@ function bindInput() {
     if (e.pointerType === 'mouse' || (touchAiming && e.pointerId === touchPointerId)) aimFrom(e);
   });
   canvas.addEventListener('pointerdown', (e) => {
-    // a second finger is allowed while a stone slides, so Fast and the broom can be held together
-    if (e.pointerType === 'mouse' ? e.button !== 0 : (!e.isPrimary && !(isPlaying() && match.phase === 'slide' && sweepPointerId === null))) return;
+    // a second finger is allowed while your own stone slides, so Fast and the broom can be held together
+    if (e.pointerType === 'mouse' ? e.button !== 0 : (!e.isPrimary && !(isPlaying() && match.phase === 'slide' && sweepPointerId === null && (mode === 'two' || match.currentTeam === 'red')))) return;
     sfx.resume();
     if (demoHold) { demoHold = false; return; }
     if (humanTurn()) {
@@ -444,7 +455,8 @@ function bindInput() {
     if (e.pointerType !== 'mouse' && touchAiming && e.pointerId === touchPointerId) {
       touchAiming = false;
       touchPointerId = null;
-      if (humanTurn()) { aimFrom(e); deliver(); } // deliver from the lift point, not the last move
+      // a captured pointer can lift outside the canvas: that aborts the aim instead of throwing an unseen line
+      if (humanTurn() && insideCanvas(e)) { aimFrom(e); deliver(); } // deliver from the lift point, not the last move
     }
     // only the pointer that holds the broom can let go of it
     if (e.pointerId === sweepPointerId) { mouseSweep = false; sweepPointerId = null; }
@@ -455,11 +467,8 @@ function bindInput() {
   });
   window.addEventListener('pointerup', (e) => {
     if (e.pointerId === touchPointerId) {
-      // Only reached if the canvas could not capture the pointer: a lift outside the canvas aborts the aim
-      // instead of delivering a line the player never saw; a lift inside delivers from the lift point.
-      const rect = canvas.getBoundingClientRect();
-      const inside = e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom;
-      if (touchAiming && humanTurn() && inside) { aimFrom(e); deliver(); }
+      // Only reached if the canvas could not capture the pointer: same rule, a lift inside delivers, outside aborts.
+      if (touchAiming && humanTurn() && insideCanvas(e)) { aimFrom(e); deliver(); }
       touchAiming = false;
       touchPointerId = null;
     }
@@ -474,10 +483,14 @@ function bindInput() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) leaveTable(); });
   // keyboard
   window.addEventListener('keydown', (e) => {
-    // arrow keys may auto-repeat for fine tuning; every other key acts once per press
-    if (e.repeat && !e.code.startsWith('Arrow')) return;
     const tag = e.target && e.target.tagName;
     const onControl = tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+    // arrow keys may auto-repeat for fine tuning; every other key acts once per press
+    if (e.repeat && !e.code.startsWith('Arrow')) {
+      // a held Enter or Space on a focused button would keep activating dialogs as focus moves between them
+      if (onControl && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) e.preventDefault();
+      return;
+    }
     switch (e.code) {
       case 'Space':
         if (onControl) break; // a focused button handles its own Space activation
@@ -731,17 +744,18 @@ function applyDemo(name) {
       match.deliver({ noVariance: true });
       const stone = match.stones.find(t => t.id === 203);
       let sweeping = false;
+      let posed = false;
       for (let i = 0; i < 2400 && match.phase === 'slide' && stone && stone.live; i++) {
         // sweep only the last few metres, as a real team does, so the broom and stamina are still up
         sweeping = stone.y > 21.2;
         match.step(PHYS.dt, sweeping);
         trail.push({ x: stone.x, y: stone.y });
         if (trail.length > 120) trail.shift();
-        if (stone.y > 25.9) break;
+        if (stone.y > 25.9) { posed = true; break; }
       }
       // the loop also ends early if the stone comes to rest; the pinned ice and seed make this pose reproducible
-      // the loop stops on a still frame, but the glow belongs to a stone in motion: hold the pose as moving
-      if (stone) stone.moving = true;
+      // only the frozen pose is held as moving (so the glow stays up); a stone that really stopped stays stopped
+      if (stone && posed) stone.moving = true;
       match.sweeping = sweeping && match.stamina > 0;
       if (stone) stone.sweeping = match.sweeping;
       match.message = 'End 2 · Frostwick sweeping a draw';

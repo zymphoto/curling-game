@@ -41,8 +41,11 @@ export class Renderer {
     const el = typeof document !== 'undefined' ? document.getElementById('gauge') : null;
     if (!el || !el.getBoundingClientRect) return 92;
     const rect = el.getBoundingClientRect();
+    // a gauge with no box (hidden behind a dialog) must not read as a reserve as wide as the viewport
+    if (!rect.width) return this.gaugeReserveLast || 92;
     const canvasLeft = this.canvas.getBoundingClientRect ? this.canvas.getBoundingClientRect().left : 0;
-    return Math.max(60, this.w - (rect.left - canvasLeft) + 8);
+    this.gaugeReserveLast = Math.max(60, this.w - (rect.left - canvasLeft) + 8);
+    return this.gaugeReserveLast;
   }
 
   // Pixels above the bottom edge taken by the touch bar, 0 when it is hidden or the pointer is fine.
@@ -55,7 +58,7 @@ export class Renderer {
   updateCamera(match, dt) {
     // The gauge sits on the right, so the sheet only gets the width the gauge leaves free.
     // The sheet is centred on the canvas, so it needs that clearance on both sides.
-    const narrow = this.w < 720;
+    const narrow = this.w <= 720; // matches the CSS max-width: 720px breakpoint
     const gauge = this.gaugeReserve();
     const clearW = Math.max(narrow ? 100 : this.w * 0.35, this.w - 2 * gauge);
     const sheetHalf = SHEET.halfWidth + 0.35; // the sheet plus its boards
@@ -343,7 +346,13 @@ export class Renderer {
     ctx.stroke();
     // a shot that ends below the bottom edge leaves only the chevron in view, so name the outcome there
     if (last.y > this.h - 8) {
-      const text = stays ? 'Just past the hog' : 'Short of hog';
+      // the outcome comes from where the traced stone really ends, not from the screen position (which also
+      // moves while the camera eases); the screen position only decides where the pill goes
+      const endPt = preview.path[preview.path.length - 1];
+      const pastHog = endPt.y >= SHEET.farHog;
+      const text = stays
+        ? (pastHog && endPt.y < SHEET.farHog + 1.5 ? 'Just past the hog' : 'Ends in play')
+        : (pastHog ? 'Through the house' : 'Short of hog');
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
       ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
@@ -396,7 +405,7 @@ export class Renderer {
     // The traced line is the unswept path, so a fixed legend says so without covering the house or the stones.
     const team = TEAMS[match.currentTeam] || TEAMS.red;
     const ctx = this.ctx;
-    const narrow = this.w < 720;
+    const narrow = this.w <= 720; // matches the CSS max-width: 720px breakpoint
     const text = 'Guide: no sweep';
     ctx.save();
     ctx.font = '600 11px ui-sans-serif, system-ui, sans-serif';
