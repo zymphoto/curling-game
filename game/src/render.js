@@ -12,6 +12,7 @@ export class Renderer {
     this.lastPhase = '';
     this.time = 0;
     this.stars = null;
+    this.drawAimMark = false; // set by main.js while a human aims with the guide switched off
     this.resize();
     // initial scale only; later resizes leave the camera to updateCamera's smoothing
     this.cam.scale = Math.min(this.h * 0.8 / 12.5, this.w * 0.72 / (SHEET.halfWidth * 2));
@@ -118,6 +119,7 @@ export class Renderer {
     this.drawHouse();
     this.drawTrail(trail);
     if (preview && match.phase === 'aim') this.drawGuide(preview, match);
+    else if (!preview && this.drawAimMark && match.phase === 'aim') this.drawReleaseMark(match);
     this.drawStones(match.stones);
     if (preview && preview.path && preview.path.length >= 2 && match.phase === 'aim') this.drawGuideLabel(match);
     if (sweep && sweep.active) this.drawSweep(match, sweep);
@@ -197,14 +199,15 @@ export class Renderer {
     ctx.fillRect(p0.x, p1.y, p1.x - p0.x, p0.y - p1.y);
     // pebble dots
     ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.beginPath();
     for (let i = 0; i < 260; i++) {
       const px = x0 + ((i * 0.6180339) % 1) * (x1 - x0);
       const py = yb + ((i * 0.381966) % 1) * (yt - yb);
       const sp = this.toScreen(px, py);
-      ctx.beginPath();
+      ctx.moveTo(sp.x + 1.2, sp.y);
       ctx.arc(sp.x, sp.y, 1.2, 0, Math.PI * 2);
-      ctx.fill();
     }
+    ctx.fill();
     // rails
     for (const side of [-1, 1]) {
       const railX = side * (SHEET.halfWidth + 0.3);
@@ -339,15 +342,28 @@ export class Renderer {
     }
     ctx.stroke();
     // the release point is below the house view: mark the line where the shot enters the sheet
+    this.drawReleaseMark(match);
+    ctx.restore();
+  }
+  // Where the shot enters the sheet: a cross on the release line, or a chevron above the bottom edge when
+  // that point is off screen. Drawn with the guide, and on its own while a human aims with the guide off.
+  drawReleaseMark(match) {
+    const ctx = this.ctx;
+    const team = TEAMS[match.currentTeam] || TEAMS.red;
+    ctx.save();
+    ctx.strokeStyle = team.light;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.9;
     const cross = this.toScreen(match.shot.x, SHEET.releaseY);
+    const floor = this.h - 6 - this.touchReserve(); // keep clear of the touch bar when it is up
     ctx.beginPath();
-    if (cross.y < this.h - 6) {
+    if (cross.y < floor) {
       ctx.moveTo(cross.x - 6, cross.y);
       ctx.lineTo(cross.x + 6, cross.y);
       ctx.moveTo(cross.x, cross.y - 6);
       ctx.lineTo(cross.x, cross.y + 6);
     } else {
-      const by = this.h - 44;
+      const by = floor - 38;
       ctx.moveTo(cross.x - 7, by - 7);
       ctx.lineTo(cross.x, by);
       ctx.lineTo(cross.x + 7, by - 7);
@@ -370,10 +386,16 @@ export class Renderer {
     const pillW = tw + 20;
     const pillH = 20;
     const px = narrow ? 10 : 14;
-    // clear of the scoreboard and the banner, whose height depends on the layout
+    // clear of the scoreboard and the banner, whose height depends on the layout; the banner is only measured
+    // when its text or the canvas width changes, so no layout is forced on every frame
     const banner = typeof document !== 'undefined' ? document.getElementById('banner') : null;
-    const br = banner && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
-    const py = Math.max(narrow ? 104 : 96, br && br.height ? br.bottom + 10 : 0);
+    const key = this.w + '|' + (banner ? banner.textContent : '');
+    if (this.bannerKey !== key) {
+      this.bannerKey = key;
+      const br = banner && banner.getBoundingClientRect ? banner.getBoundingClientRect() : null;
+      this.bannerBottom = br && br.height ? br.bottom + 10 : 0;
+    }
+    const py = Math.max(narrow ? 104 : 96, this.bannerBottom || 0);
     ctx.fillStyle = 'rgba(4,18,27,0.72)';
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(px, py, pillW, pillH, 10);

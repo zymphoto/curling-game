@@ -52,5 +52,9 @@ createServer((req, res) => {
     'content-length': bytes,
     'cache-control': 'no-store',
   });
+  if (req.method === 'HEAD') {
+    res.end();
+    return;
+  }
   createReadStream(file).pipe(res);
 }).listen(port, '127.0.0.1', () => console.log(`Aurora Bonspiel is on http://localhost:${port}`));

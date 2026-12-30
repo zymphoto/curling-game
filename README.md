@@ -33,11 +33,11 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Touch | Drag to aim, lift to deliver, hold to sweep; on-screen buttons switch curl, hold Fast to speed a slide up, and pause |
 | G | Toggle the aim guide (predicted path) |
 | F (hold) | Fast-forward the slide |
-| M | Mute / unmute |
+| M (or Mute sound in the pause menu) | Mute / unmute |
 | Esc | Pause and resume |
 | Enter / Space | Continue from an end card or the final card |
 
-The broom only bites while the delivered stone is sliding fast (roughly 1.8 to 6.8 m/s, the stretch where the weight gauge reads Draw and above); sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
+The broom only bites while the delivered stone is still moving faster than about 1.8 m/s, and it bites at full strength once the stone is above about 6.8 m/s; sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
 ## Rules
 
 - Four ends, eight stones per team, alternating delivery, the team without the hammer throws first.
@@ -59,8 +59,8 @@ The broom only bites while the delivered stone is sliding fast (roughly 1.8 to 6
 ## How it works
 
 - `game/src/config.js` - sheet geometry (2.375 m half width, 21.9456 m far hog line, 28.3464 m tee, 30.1752 m back line), physics constants, the weight-to-release-speed table, teams, difficulty settings.
-- `game/src/physics.js` - the stone simulation at 120 Hz: ice-dependent deceleration, curl acceleration perpendicular to travel, sweep that cuts deceleration and curl while the stone is fast, equal-mass stone collisions with restitution and tangential friction (equal and opposite on the two stones, so momentum is conserved) followed by a short separation pass so no two stones are left overlapping, and the sheet boundary (a stone whose edge reaches a side board, or that crosses the back line, leaves play at once). `traceShot` runs the same simulation on clones to predict a shot for the guide and for the AI.
-- `game/src/game.js` - the match: ends, hammer, throw order, sweeping stamina, house scoring with blank ends and tied closest stones, extra ends, and the AI, which scores a grid of candidate shots (seven lines, eight weights from guards to big takeouts, both curls) on the same unswept trace the guide shows, rewards a front guard a little, and then adds an error that depends on the difficulty. The search is spread over several frames to keep frame times smooth, a finer second pass around the best grid shot sharpens its line and weight, and on the last delivery of the match the AI values winning the match over extra points.
+- `game/src/physics.js` - the stone simulation at 120 Hz: ice-dependent deceleration, curl acceleration perpendicular to travel, sweep that cuts deceleration and curl while the stone is fast, equal-mass stone collisions with restitution and tangential friction (equal and opposite on the two stones, so momentum is conserved) followed by a few separation passes that push touching stones apart until no pair overlaps by more than a millimetre, and the sheet boundary (a stone whose edge reaches a side board, or that crosses the back line, leaves play at once). `traceShot` runs the same simulation on clones to predict a shot for the guide and for the AI.
+- `game/src/game.js` - the match: ends, hammer, throw order, sweeping stamina, house scoring with blank ends and tied closest stones, extra ends, and the AI, which scores a grid of candidate shots (seven lines, eight weights from guards to big takeouts, both curls) on the same unswept trace the guide shows, rewards a front guard a little, and then adds an error that depends on the difficulty. The search is spread over several frames to keep frame times smooth, a finer second pass around the best grid shot sharpens its line and weight, and on the last delivery of the match the AI values winning the match over extra points. The delivered weight is clamped to the band the AI evaluated (0.28 to 0.88), even after the difficulty's own error is added.
 - `game/src/render.js` - the canvas renderer: night sky and aurora, the sheet seen from above with hog line, tee line, back line and the rings, stones with their handles and rotation, the aim guide, the brush trail and the sweeping glow. The camera follows the delivered stone and settles on the house when it stops.
 - `game/src/main.js` - DOM wiring, input, the requestAnimationFrame loop, WebAudio sound (release, collisions, sweeping noise, chimes) and the HUD.
 - `game/index.html`, `game/styles.css` - the page and the theme.

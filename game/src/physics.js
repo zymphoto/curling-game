@@ -34,6 +34,7 @@ function applyBounds(stones) {
   }
 }
 
+// The broom bites on any stone still moving faster than sweepSlowTo, and at full strength from sweepSlowFrom up.
 export function sweepEffectAt(spd) {
   return _clamp((spd - PHYS.sweepSlowTo) / (PHYS.sweepSlowFrom - PHYS.sweepSlowTo), 0, 1);
 }
@@ -123,8 +124,8 @@ export function stepWorld(stones, dt, ice, sweep) {
           b.vx -= relTan * PHYS.stoneFriction * tx / 2;
           b.vy -= relTan * PHYS.stoneFriction * ty / 2;
           // A sub-threshold impulse must not leave stale velocity on a resting stone.
-          if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true; else { a.vx = 0; a.vy = 0; }
-          if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true; else { b.vx = 0; b.vy = 0; }
+          if (speed(a.vx, a.vy) >= PHYS.stopSpeed) a.moving = true; else { a.vx = 0; a.vy = 0; a.moving = false; }
+          if (speed(b.vx, b.vy) >= PHYS.stopSpeed) b.moving = true; else { b.vx = 0; b.vy = 0; b.moving = false; }
         }
         // separation can push a stone over a board: retire it at once, not later in the step
         if (!isInPlay(a)) retire(a);
@@ -133,9 +134,10 @@ export function stepWorld(stones, dt, ice, sweep) {
       }
     }
   }
-  // separating a later pair can push a stone back into a pair already handled: a few bounded passes settle it
-  for (let pass = 0; pass < 3; pass++) {
-    let moved = false;
+  // separating a later pair can push a stone back into a pair already handled: repeat (bounded) until the
+  // worst overlap left is under a millimetre
+  for (let pass = 0; pass < 8; pass++) {
+    let worst = 0;
     for (let i = 0; i < stones.length; i++) {
       const a = stones[i];
       if (!a.live) continue;
@@ -150,11 +152,11 @@ export function stepWorld(stones, dt, ice, sweep) {
         const nx = dist > 1e-9 ? dx / dist : 1;
         const ny = dist > 1e-9 ? dy / dist : 0;
         const overlap = minDist - dist;
+        if (overlap > worst) worst = overlap;
         a.x -= nx * overlap / 2;
         a.y -= ny * overlap / 2;
         b.x += nx * overlap / 2;
         b.y += ny * overlap / 2;
-        moved = true;
         if (a.crossedHog) b.crossedHog = true;
         if (b.crossedHog) a.crossedHog = true;
         if (!isInPlay(a)) retire(a);
@@ -162,7 +164,7 @@ export function stepWorld(stones, dt, ice, sweep) {
         if (!a.live) break;
       }
     }
-    if (!moved) break;
+    if (worst < 1e-3) break;
   }
   // separation can push a stone over a board even when it was not moving
   applyBounds(stones);

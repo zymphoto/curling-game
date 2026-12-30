@@ -92,6 +92,7 @@ export class Match {
     this.stones.push(stone);
     this.deliveredId = stone.id;
     this.phase = 'slide';
+    this.message = `${endLabel(this.endNumber)} · ${TEAMS[this.currentTeam].name} delivering`;
     this.sweeping = false;
     this.lastImpact = 0;
     this.stepImpact = 0;
@@ -311,7 +312,7 @@ export class Match {
     shot.x += (match.rng() - 0.5) * 2 * angleErrMetres;
     shot.weight += (match.rng() - 0.5) * 2 * diff.weightError;
     shot.x = Math.max(-1.6, Math.min(1.6, shot.x));
-    shot.weight = Math.max(0.28, Math.min(1, shot.weight)); // stay inside the band the AI actually evaluated
+    shot.weight = Math.max(0.28, Math.min(0.88, shot.weight)); // stay inside the band the AI actually evaluated
     return shot;
   }
 

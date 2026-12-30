@@ -36,6 +36,7 @@ const sfx = {
   ctx: null,
   master: null,
   sweepNode: null,
+  sweepFilter: null,
   noise: null,
   unlocked: false,
   ensure() {
@@ -94,13 +95,18 @@ const sfx = {
       const data = this.noise.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     }
+    // the band-pass filter is made once and reused; only the looping noise source is swapped per sweep
+    if (!this.sweepFilter) {
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1400;
+      filter.connect(this.master);
+      this.sweepFilter = filter;
+    }
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
     src.loop = true;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.value = 1400;
-    src.connect(filter).connect(this.master);
+    src.connect(this.sweepFilter);
     src.start();
     this.sweepNode = src;
   },
@@ -125,15 +131,18 @@ function showOverlay(name) {
   } else if (document.activeElement && typeof document.activeElement.blur === 'function') {
     document.activeElement.blur();
   }
-  // the on-screen touch buttons belong to the rink, never to a card
-  const touchBar = $('#touch-controls');
-  if (touchBar && coarsePointer) touchBar.hidden = name !== 'none';
+  // updateHud owns the touch bar's visibility, which follows the overlay on the next frame
   overlay = name;
 }
 
 let hudCache = {};
 const KEY_LEGEND = 'Mouse aim · click or Enter to deliver · hold Space to sweep · arrows fine-tune · Q/E curl · G guide · F (hold) fast-forward · M mute/unmute · Esc pause';
 const TOUCH_LEGEND = 'Drag to aim · lift to deliver · hold to sweep · on-screen buttons switch curl and pause';
+function applyMute() {
+  if (sfx.master) sfx.master.gain.value = muted ? 0 : 1;
+  const b = $('#pause-mute');
+  if (b) b.textContent = muted ? 'Unmute sound' : 'Mute sound';
+}
 function applyPointerHints() {
   const keys = document.querySelector('.keys');
   if (keys) keys.textContent = coarsePointer ? TOUCH_LEGEND : KEY_LEGEND;
@@ -223,7 +232,6 @@ function updateHud() {
   if (hudCache.showFast !== showFast) {
     const fb = $('#touch-fast');
     if (fb) fb.hidden = !showFast;
-    if (!showFast) fast = false;
     hudCache.showFast = showFast;
   }
 }
@@ -349,6 +357,8 @@ function deliver() {
   if (humanTurn()) {
     sfx.resume();
     match.deliver();
+    touchAiming = false; // a delivery from any input ends a touch-aim gesture, so a late lift cannot throw again
+    touchPointerId = null;
     accum = 0;
     trailClock = 0;
     preview = null;
@@ -393,7 +403,7 @@ function bindInput() {
         aimFrom(e);
         capture(e);
       }
-    } else if (isPlaying() && match.phase === 'slide') {
+    } else if (isPlaying() && match.phase === 'slide' && (mode === 'two' || match.currentTeam === 'red')) {
       mouseSweep = true;
       sweepPointerId = e.pointerId;
       capture(e); // keep the broom with this pointer even if it slides off the canvas
@@ -436,8 +446,13 @@ function bindInput() {
           e.preventDefault();
         } else if (overlay === 'pause') {
           paused = false;
+          aiDelay = 0; // the AI gives the resumed player the same short beat before its delivery
           showOverlay('none');
           e.preventDefault();
+        } else if (overlay === 'title') {
+          // the focused title button already takes Space natively; this covers the case where focus has moved away
+          e.preventDefault();
+          $('#start-ai').click();
         } else {
           if (isPlaying() && (match.phase === 'slide' || humanTurn())) sweepHeld = true; // held from the aim, the broom is already down at release
           e.preventDefault();
@@ -451,12 +466,13 @@ function bindInput() {
       case 'KeyE': if (humanTurn()) match.shot.spin = 1; break;
       case 'KeyG': if (isPlaying()) { guide = !guide; preview = null; previewKey = ''; } break;
       case 'KeyF': if (isPlaying() && match.phase === 'slide') fast = true; break;
-      case 'KeyM': muted = !muted; sfx.resume(); if (sfx.master) sfx.master.gain.value = muted ? 0 : 1; break;
+      case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':
         if (overlay === 'none' || overlay === 'pause') {
           paused = overlay === 'none';
           sweepHeld = false; mouseSweep = false; sweepPointerId = null; fast = false;
           touchAiming = false; touchPointerId = null; sfx.sweep(false);
+          if (!paused) aiDelay = 0;
           showOverlay(paused ? 'pause' : 'none');
         }
         break;
@@ -496,7 +512,8 @@ function bindInput() {
     if (match.phase === 'complete') { updateFinalCard(); showOverlay('final'); sfx.chime(); }
   });
   $('#final-again').addEventListener('click', () => { clearTransient(); showOverlay('title'); });
-  $('#pause-resume').addEventListener('click', () => { sfx.resume(); paused = false; showOverlay('none'); });
+  $('#pause-resume').addEventListener('click', () => { sfx.resume(); paused = false; aiDelay = 0; showOverlay('none'); });
+  $('#pause-mute').addEventListener('click', () => { muted = !muted; sfx.resume(); applyMute(); });
   $('#pause-menu').addEventListener('click', () => { paused = false; clearTransient(); showOverlay('title'); });
   // on-screen touch buttons: curl direction and pause
   $('#touch-curl').addEventListener('click', (e) => {
@@ -612,6 +629,7 @@ function frame(now) {
   if (match && !paused && overlay === 'none' && !demoHold) update(dt);
   if (match) {
     renderer.updateCamera(match, dt);
+    renderer.drawAimMark = humanTurn() && !guide; // with the guide off, the release line is still marked
     renderer.draw({ match, time: now / 1000, preview, sweep: { active: match.sweeping, stamina: match.stamina }, trail });
     updateHud();
   }
@@ -669,6 +687,7 @@ function applyDemo(name) {
         if (trail.length > 120) trail.shift();
         if (stone.y > 25.9) break;
       }
+      // the loop also ends early if the stone comes to rest; the pinned ice and seed make this pose reproducible
       match.sweeping = sweeping && match.stamina > 0;
       if (stone) stone.sweeping = match.sweeping;
       match.message = 'End 2 · Frostwick sweeping a draw';

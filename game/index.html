@@ -9,7 +9,7 @@
 </head>
 <body>
   <div id="app">
-    <canvas id="rink" role="application" aria-label="Curling sheet, viewed from above the house"></canvas>
+    <canvas id="rink" role="application" tabindex="0" aria-label="Curling sheet, viewed from above the house"></canvas>
     <header id="scoreboard">
       <div class="team red" id="team-red">
         <span class="team-name">Frostwick</span>
@@ -35,7 +35,7 @@
       <div class="stamina"><div class="stamina-fill" id="stamina-fill"></div></div>
       <div class="gauge-foot">Hold Space to sweep</div>
     </aside>
-    <div id="hint" class="hint"></div>
+    <div id="hint" class="hint" aria-live="polite"></div>
     <div id="touch-controls" hidden>
       <button id="touch-curl" type="button" aria-label="Switch curl direction">Curl ↻</button>
       <button id="touch-fast" type="button" aria-label="Hold to fast-forward" hidden>Fast</button>
@@ -67,6 +67,7 @@
     <section id="pause-screen" class="overlay card" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
       <h2 id="pause-title">Paused</h2>
       <button id="pause-resume" class="primary">Back to the rink</button>
+      <button id="pause-mute" type="button">Mute sound</button>
       <button id="pause-menu">Main menu</button>
     </section>
   </div>
