@@ -160,6 +160,7 @@ export class Match {
     const team = res.team;
     const points = res.points;
     const blank = res.blank;
+    this.sweeping = false; // the end can finish while the last stone was still being swept
     // record scores
     if (team) {
       this.scores[team].push(points);

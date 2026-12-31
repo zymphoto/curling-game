@@ -239,17 +239,21 @@ function updateHud() {
   if (hudCache.stamPct !== stamPct) {
     $('#stamina-fill').style.width = stamPct;
     const meter = $('#stamina-meter');
-    if (meter) meter.setAttribute('aria-valuenow', String(Math.round(match.stamina * 100)));
+    if (meter) { meter.setAttribute('aria-valuenow', String(Math.round(match.stamina * 100))); meter.setAttribute('aria-valuetext', Math.round(match.stamina * 100) + '% stamina'); }
     hudCache.stamPct = stamPct;
   }
   const stoneNo = Math.min(RULES.stonesPerTeam, Math.floor(match.throwIndex / 2) + 1);
   const stoneTxt = match.phase === 'aim' || match.phase === 'slide' ? `Stone ${stoneNo}/${RULES.stonesPerTeam}` : endLabel(match.endNumber);
   if (hudCache.stoneTxt !== stoneTxt) { const chip = $('#stone-chip'); if (chip) chip.textContent = stoneTxt; hudCache.stoneTxt = stoneTxt; }
   const curlTxt = match.shot && match.shot.spin < 0 ? 'Curl ↺' : 'Curl ↻';
-  const curlChipTxt = mode === 'ai' && match.currentTeam === 'gold' && (match.phase === 'aim' || match.phase === 'slide') ? '—' : curlTxt;
+  const aiThrowNow = mode === 'ai' && match.currentTeam === 'gold' && (match.phase === 'aim' || match.phase === 'slide');
+  const curlChipTxt = aiThrowNow ? '—' : curlTxt;
   if (hudCache.curlTxt !== curlChipTxt) {
     const btn = $('#touch-curl');
-    if (btn) { btn.textContent = curlTxt; btn.setAttribute('aria-label', match.shot && match.shot.spin < 0 ? 'Switch curl direction, currently curling left' : 'Switch curl direction, currently curling right'); }
+    if (btn) {
+      btn.textContent = curlChipTxt; // the disabled button reads — with the chip while the AI throws, never a stale direction
+      btn.setAttribute('aria-label', aiThrowNow ? 'Curl direction, Halloway is throwing' : (match.shot && match.shot.spin < 0 ? 'Switch curl direction, currently curling left' : 'Switch curl direction, currently curling right'));
+    }
     const chip = $('#curl-chip');
     if (chip) chip.textContent = curlChipTxt;
     hudCache.curlTxt = curlChipTxt;
@@ -470,7 +474,7 @@ function bindInput() {
     const cssX = (e.clientX - rect.left) * (renderer.w / rect.width);
     match.shot.x = clamp((cssX - renderer.w / 2) / renderer.cam.scale, -1.6, 1.6);
     const ny = 1 - (e.clientY - rect.top) / rect.height;
-    match.shot.weight = clamp(ny, 0.05, 1);
+    match.shot.weight = round3(clamp(ny, 0.05, 1)); // rounded to the displayed precision, so the band and the number always agree
   };
   const capture = (e) => { try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* not capturable */ } };
   const insideCanvas = (e) => {
@@ -568,6 +572,7 @@ function bindInput() {
       if (onControl && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) e.preventDefault();
       return;
     }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'F5') return; // leave browser shortcuts (refresh, tab switching) alone
     if (viewingHouse && overlay === 'none') {
       // any key brings the end card back over the settled house
       viewingHouse = false;
@@ -575,6 +580,7 @@ function bindInput() {
       e.preventDefault();
       return;
     }
+    if (touchAiming && e.code !== 'Escape' && e.code !== 'KeyM' && e.code !== 'KeyF') return; // the finger aiming owns the shot; keys wait until it lifts
     switch (e.code) {
       case 'Space':
         if (onControl) break; // a focused button handles its own Space activation
