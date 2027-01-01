@@ -46,7 +46,7 @@ createServer((req, res) => {
   try {
     const st = statSync(file);
     if (st.isDirectory()) {
-      res.writeHead(301, { location: wanted + '/' }).end();
+      res.writeHead(301, { location: encodeURI(wanted) + '/' }).end(); // the path was decoded above, so re-encode it for the header
       return;
     }
     if (!st.isFile()) throw new Error('not a file');

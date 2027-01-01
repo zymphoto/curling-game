@@ -4,6 +4,10 @@ function clamp(val, min, max) {
   return val < min ? min : val > max ? max : val;
 }
 
+// A live stone knocked back behind the hog line is still in play and still in the way. The aim camera reaches
+// this far behind the hog to keep it in view; a stone further back than that gets a marker on the bottom edge.
+const AIM_BACK_REACH = 6;
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -155,14 +159,18 @@ export class Renderer {
       ts = houseScale;
       // the scoreboard and banner sit over the top of the sheet and the touch bar over the bottom: lift the view
       // until the hog line clears the bottom limit, and if that pushes the back of the house under the banner,
-      // shrink so the whole house fits between the head pad and the bottom limit on any screen, mouse or touch
+      // shrink so the whole house fits between the head pad and the bottom limit on any screen, mouse or touch.
+      // A live stone knocked back behind the hog is still in play, so the bottom edge reaches back for it (at most
+      // AIM_BACK_REACH metres behind the hog; deeper stones get an edge marker instead, see drawBackMarkers).
+      let lowest = SHEET.farHog;
+      for (const s of match.stones) if (s.live) lowest = Math.min(lowest, s.y - SHEET.stoneRadius);
+      const lowEdge = Math.max(SHEET.farHog - AIM_BACK_REACH, lowest);
       const headPad = Math.max(96, this.bannerFloor() + 6); // a wrapped banner on a narrow screen reaches below 96 px
       const limit = this.h - botPad;
-      const hogY = this.h * 0.86 - (SHEET.farHog - ty) * ts;
-      if (hogY > limit) ty -= (hogY - limit) / ts;
+      ty = Math.min(ty, lowEdge - (this.h * 0.86 - limit) / ts); // put lowEdge on the bottom limit (never higher than the house view)
       const backY = this.h * 0.86 - (SHEET.farBack + SHEET.stoneRadius - ty) * ts;
       if (backY < headPad) {
-        const span = SHEET.farBack - SHEET.farHog + SHEET.stoneRadius * 2;
+        const span = SHEET.farBack + SHEET.stoneRadius - lowEdge;
         ts = Math.max(12, Math.min((limit - headPad) / span, clearW / (sheetHalf * 2)));
         ty = SHEET.farBack + SHEET.stoneRadius - (this.h * 0.86 - headPad) / ts;
       }
@@ -195,6 +203,7 @@ export class Renderer {
     if (preview && match.phase === 'aim') this.drawGuide(preview, match);
     else if (!preview && this.drawAimMark && match.phase === 'aim') this.drawReleaseMark(match);
     this.drawStones(match.stones);
+    if (match.phase !== 'slide') this.drawBackMarkers(match); // aim / end / final framing: name any live stone that sits below the ice
     if (preview && preview.path && preview.path.length >= 2 && match.phase === 'aim') this.drawGuideLabel(match);
     if (sweep && sweep.active) this.drawSweep(match, sweep);
     this.drawVignette();
@@ -420,7 +429,9 @@ export class Renderer {
     // a shot that ends behind the hint pill or the touch bar leaves only the chevron in view, so name the outcome there
     const bar = this.touchReserve();
     const floor = this.h - 6 - bar - 34 - this.hintExtra(); // the hint pill sits along the bottom edge above the touch bar and can wrap
-    if (last.y > floor && floor > 43) { // below that the canvas is too short to hold the pill above the chevron
+    // short landscape screens (h <= 560) fit the house between the banner and the hint, so the pill is left out there
+    // like the legend in drawGuideLabel; below 43 px there is no room above the chevron either
+    if (this.h > 560 && last.y > floor && floor > 43) {
       // the outcome comes from where the traced stone really ends, not from the screen position (which also
       // moves while the camera eases); the screen position only decides where the pill goes
       const endPt = preview.path[preview.path.length - 1];
@@ -518,6 +529,34 @@ export class Renderer {
     ctx.fillStyle = team.light;
     ctx.fillText(text, px + 10, py + pillH / 2 + 0.5);
     ctx.restore();
+  }
+
+  // A live stone knocked back behind the hog is still in play, but the aim camera only reaches AIM_BACK_REACH metres
+  // behind the hog; a stone below the visible ice gets a small team-coloured marker on the bottom edge at its own
+  // line, so the next shot can see where it lies.
+  drawBackMarkers(match) {
+    const ctx = this.ctx;
+    const r = SHEET.stoneRadius * this.cam.scale;
+    const floor = this.h - 6 - this.touchReserve() - this.hintExtra();
+    for (const s of match.stones) {
+      if (!s.live) continue;
+      const p = this.toScreen(s.x, s.y);
+      if (p.y - r <= floor) continue; // at least the top of the stone is above the floor, so it is in view
+      const team = TEAMS[s.team];
+      const x = clamp(p.x, 10, this.w - 10);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x - 7, floor - 16);
+      ctx.lineTo(x + 7, floor - 16);
+      ctx.lineTo(x, floor - 3);
+      ctx.closePath();
+      ctx.fillStyle = team.color;
+      ctx.fill();
+      ctx.strokeStyle = team.light;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   drawStones(stones) {

@@ -135,6 +135,7 @@ export class Match {
         if (Math.abs(gone.x) + r > SHEET.halfWidth) retired = 'out at the side';
         else if (!gone.crossedHog && gone.y - r <= SHEET.farHog) retired = 'short of the hog';
         else if (gone.y - r > SHEET.farBack) retired = 'through the back';
+        else if (gone.y + r < SHEET.boardsBottom) retired = 'off the back board'; // knocked back off the delivery-end board
       }
       removeDead(this.stones);
       this.stones = this.stones.filter(s => s.live);

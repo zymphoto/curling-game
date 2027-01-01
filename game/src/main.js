@@ -6,6 +6,7 @@ import { Renderer } from './render.js';
 const $ = (id) => document.getElementById(id.startsWith('#') ? id.slice(1) : id);
 const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
 const round3 = (v) => Math.round(v * 1000) / 1000; // keeps repeated keyboard steps from drifting (0.46 + 22 x -0.005 stays 0.35)
+const MOUSE_SWEEP_DELAY_MS = 150; // real time a delivery click must be held before the broom bites (fast-forward does not shorten it)
 
 let match = null;
 let renderer = null;
@@ -20,6 +21,7 @@ let viewingHouse = false; // the end card's View house action hides the card so 
 let sweepHeld = false;
 let spaceDown = false; // Space physically held, kept across a turn boundary so a held Space sweeps the next delivery
 let mouseSweep = false;
+let mouseSweepTimer = null; // pending broom for a delivery click (see pointerdown), in real time so fast-forward cannot shorten the hold
 let fast = false;
 let keyFast = false; // F held
 let btnFast = false; // the Fast button held
@@ -40,6 +42,10 @@ let touchPointerId = null;
 let sweepPointerId = null;
 let aiPlan = null;
 let coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+// a delivery click that has not yet turned into a broom is dropped when the button lifts, focus leaves or a shot resets
+function cancelMouseSweep() {
+  if (mouseSweepTimer !== null) { clearTimeout(mouseSweepTimer); mouseSweepTimer = null; }
+}
 
 const sfx = {
   ctx: null,
@@ -377,8 +383,10 @@ function seedFromQuery(consume = true) {
     if (raw.trim() === '') {
       if (!warnedSeeds.has(raw)) { warnedSeeds.add(raw); console.warn('Ignoring empty seed'); }
     } else {
-      const n = Number(raw);
-      if (Number.isFinite(n)) {
+      const text = raw.trim();
+      const n = Number(text);
+      // plain decimal digits only: Number('0x10') would quietly read as 16, and '1e3' is not a seed the player typed
+      if (/^-?\d+(\.\d+)?$/.test(text) && Number.isFinite(n)) {
         if (consume) querySeedUsed = true;
         return n;
       }
@@ -395,7 +403,7 @@ function clearTransient() {
   sweepPointerId = null;
   aiPlan = null;
   sweepHeld = false; spaceDown = false;
-  mouseSweep = false;
+  mouseSweep = false; cancelMouseSweep();
   keyFast = false; btnFast = false; fast = false;
   preview = null;
   previewKey = '';
@@ -455,6 +463,8 @@ function deliver() {
     match.deliver();
     touchAiming = false; // a delivery from any input ends a touch-aim gesture, so a late lift cannot throw again
     touchPointerId = null;
+    sweepPointerId = null; // a broom still held from the last slide does not carry into this delivery
+    mouseSweep = false; cancelMouseSweep();
     accum = 0;
     trailClock = 0;
     preview = null;
@@ -512,7 +522,13 @@ function bindInput() {
         if (lastMouse.x !== e.clientX || lastMouse.y !== e.clientY || lastMouse.turn !== turnKey()) aimFrom(e);
         lastMouse.x = e.clientX; lastMouse.y = e.clientY; lastMouse.turn = turnKey(); lastMouse.cam = camKey(); lastMouse.keys = false;
         deliver();
-        mouseSweep = true; // keeping the button down keeps the broom going; the mouse has its own flag, so a touch finger does not take it away
+        // a delivery click only becomes a broom once the button has been held for a moment of real time, so an
+        // ordinary click (and a fast-forwarded slide) never adds sweep; the mouse has its own flag, so a touch finger does not take it away
+        cancelMouseSweep();
+        mouseSweepTimer = setTimeout(() => {
+          mouseSweepTimer = null;
+          if (isPlaying() && match.phase === 'slide' && (mode === 'two' || match.currentTeam === 'red')) mouseSweep = true;
+        }, MOUSE_SWEEP_DELAY_MS);
         capture(e);
       } else {
         if (touchAiming) return; // a second touch or pen during a touch aim never takes over the gesture
@@ -536,12 +552,12 @@ function bindInput() {
       if (humanTurn() && insideCanvas(e)) { aimFrom(e); deliver(); } // deliver from the lift point, not the last move
     }
     // only the pointer that holds the broom can let go of it
-    if (e.pointerType === 'mouse') mouseSweep = false;
+    if (e.pointerType === 'mouse') { mouseSweep = false; cancelMouseSweep(); }
     if (e.pointerId === sweepPointerId) sweepPointerId = null;
   });
   canvas.addEventListener('pointercancel', (e) => {
     if (e.pointerId === touchPointerId) { touchAiming = false; touchPointerId = null; }
-    if (e.pointerType === 'mouse') mouseSweep = false;
+    if (e.pointerType === 'mouse') { mouseSweep = false; cancelMouseSweep(); }
     if (e.pointerId === sweepPointerId) sweepPointerId = null;
   });
   window.addEventListener('pointerup', (e) => {
@@ -551,12 +567,12 @@ function bindInput() {
       touchAiming = false;
       touchPointerId = null;
     }
-    if (e.pointerType === 'mouse') mouseSweep = false;
+    if (e.pointerType === 'mouse') { mouseSweep = false; cancelMouseSweep(); }
     if (e.pointerId === sweepPointerId) sweepPointerId = null;
   });
   // losing focus or hiding the tab puts a live match on the pause menu, so no shot is delivered unseen
   const leaveTable = () => {
-    sweepHeld = false; spaceDown = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
+    sweepHeld = false; spaceDown = false; mouseSweep = false; cancelMouseSweep(); sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null; sfx.sweep(false);
     if (isPlaying() && !demoHold && !viewingHouse) { paused = true; showOverlay('pause'); } // a held demo still or a house view is not a live match
   };
   window.addEventListener('blur', leaveTable);
@@ -565,14 +581,14 @@ function bindInput() {
   window.addEventListener('keydown', (e) => {
     const tag = e.target && e.target.tagName;
     const onControl = tag === 'BUTTON' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+    if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'F5') return; // leave browser shortcuts (refresh, tab switching) alone, repeats included
     // arrow keys may auto-repeat for fine tuning; every other key acts once per press
-    if (e.repeat && e.code === 'KeyF') { if (isPlaying()) { keyFast = true; syncFast(); } return; } // a held F re-arms after an end card cleared it
+    if (e.repeat && e.code === 'KeyF') { if (isPlaying() && !demoHold) { keyFast = true; syncFast(); } return; } // a held F re-arms after an end card cleared it
     if (e.repeat && !e.code.startsWith('Arrow')) {
       // a held Enter or Space on a focused button would keep activating dialogs as focus moves between them
       if (onControl && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space')) e.preventDefault();
       return;
     }
-    if (e.ctrlKey || e.metaKey || e.altKey || e.key === 'F5') return; // leave browser shortcuts (refresh, tab switching) alone
     if (viewingHouse && overlay === 'none') {
       // any key brings the end card back over the settled house
       viewingHouse = false;
@@ -580,7 +596,11 @@ function bindInput() {
       e.preventDefault();
       return;
     }
-    if (touchAiming && e.code !== 'Escape' && e.code !== 'KeyM' && e.code !== 'KeyF') return; // the finger aiming owns the shot; keys wait until it lifts
+    if (touchAiming && e.code !== 'Escape' && e.code !== 'KeyM' && e.code !== 'KeyF') {
+      // the finger aiming owns the shot; keys wait until it lifts, and Enter/Space must not activate a focused button natively
+      if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') e.preventDefault();
+      return;
+    }
     switch (e.code) {
       case 'Space':
         if (onControl) break; // a focused button handles its own Space activation
@@ -607,14 +627,14 @@ function bindInput() {
       case 'KeyQ': if (humanTurn()) { match.shot.spin = -1; lastMouse.keys = true; } break;
       case 'KeyE': if (humanTurn()) { match.shot.spin = 1; lastMouse.keys = true; } break;
       case 'KeyG': if (humanTurn()) { guide = !guide; preview = null; previewKey = ''; } break; // humanTurn is true only in aim, never during the AI's beat
-      case 'KeyF': if (isPlaying()) { keyFast = true; syncFast(); } break; // armed from the aim too, so holding F from the release fast-forwards the slide
+      case 'KeyF': if (isPlaying() && !demoHold) { keyFast = true; syncFast(); } break; // armed from the aim too, so holding F from the release fast-forwards the slide; a held demo still ignores it
       case 'KeyM': muted = !muted; sfx.resume(); applyMute(); break;
       case 'Escape':
         if (overlay === 'end' || overlay === 'final') { advanceOverlay(); e.preventDefault(); break; }
         if (overlay === 'none' && demoHold) { demoHold = false; break; } // a held demo still has no live match to pause: Esc lets it go like a click
         if (overlay === 'none' || overlay === 'pause') {
           paused = overlay === 'none';
-          sweepHeld = false; spaceDown = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false;
+          sweepHeld = false; spaceDown = false; mouseSweep = false; cancelMouseSweep(); sweepPointerId = null; keyFast = false; btnFast = false; fast = false;
           touchAiming = false; touchPointerId = null; sfx.sweep(false);
           if (paused) showOverlay('pause'); else resumeFromPause();
         }
@@ -678,7 +698,7 @@ function bindInput() {
     e.currentTarget.blur(); // same: Space after a keyboard press must sweep, not press Pause again
     if (overlay !== 'none') return;
     paused = true;
-    sweepHeld = false; spaceDown = false; mouseSweep = false; sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null;
+    sweepHeld = false; spaceDown = false; mouseSweep = false; cancelMouseSweep(); sweepPointerId = null; keyFast = false; btnFast = false; fast = false; touchAiming = false; touchPointerId = null;
     sfx.sweep(false);
     showOverlay('pause');
   });
@@ -737,8 +757,7 @@ function update(dt) {
         sfx.release();
       }
     } else {
-      aiPlan = null;
-      computePreview();
+      aiPlan = null; // the human's preview is traced once per frame in frame(), after the camera and the mouse have settled
     }
   } else if (match.phase === 'slide') {
     const stepTime = dt * (fast ? 4 : 1);
@@ -780,7 +799,7 @@ function update(dt) {
       accum = 0;
       trail = [];
       sfx.sweep(false);
-      btnFast = false; syncFast(); sweepHeld = false; mouseSweep = false; sweepPointerId = null; // keyFast stays: holding F carries into the next slide
+      btnFast = false; syncFast(); sweepHeld = false; mouseSweep = false; cancelMouseSweep(); sweepPointerId = null; // keyFast stays: holding F carries into the next slide
     }
     if (match.phase === 'endOver') { updateEndCard(); showOverlay('end'); }
   }
@@ -792,7 +811,10 @@ function frame(now) {
   if (match && !paused && overlay === 'none' && !demoHold) update(dt);
   if (match) {
     renderer.updateCamera(match, dt, fast ? 4 : 1);
-    if (overlay === 'none' && !paused && !demoHold && humanTurn() && !touchAiming && syncAimToMouse) { syncAimToMouse(); computePreview(); } // the trace follows the line the camera just reprojected
+    if (overlay === 'none' && !paused && !demoHold && humanTurn()) {
+      if (!touchAiming && syncAimToMouse) syncAimToMouse(); // the trace follows the line the camera just reprojected
+      computePreview(); // once per frame: after the camera moved and the mouse line was reprojected, or from the finger's line
+    }
     renderer.drawAimMark = humanTurn() && !guide; // with the guide off, the release line is still marked
     renderer.draw({ match, time: now / 1000, preview, sweep: { active: match.sweeping, stamina: match.stamina }, trail });
     updateHud();
@@ -912,7 +934,10 @@ function boot() {
   const demo = queryParams().get('demo');
   if (demo) applyDemo(demo); else showOverlay('title');
   // read-only handle the local smoke and verification scripts use
-  window.__curling = { get match() { return match; }, get preview() { return preview; }, get overlay() { return overlay; }, get paused() { return paused; } };
+  window.__curling = {
+    get match() { return match; }, get preview() { return preview; }, get overlay() { return overlay; }, get paused() { return paused; },
+    get fast() { return fast; }, get keyFast() { return keyFast; }, get mouseSweep() { return mouseSweep; }, get renderer() { return renderer; },
+  };
   requestAnimationFrame((t) => { lastNow = t; requestAnimationFrame(frame); });
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();

@@ -25,11 +25,11 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Input | Action |
 | --- | --- |
 | Mouse move | Aim: horizontal position sets the line, height sets the weight |
-| Click | Deliver the stone during a human aiming turn; keep the button down to sweep |
+| Click | Deliver the stone during a human aiming turn; keep the button held for a moment after the click (about 150 ms) to sweep |
 | Enter | Deliver the stone during a human aiming turn |
 | Left / Right, Up / Down | Fine-tune line and weight from the keyboard: 8 cm of line and 0.02 of weight per press, or 1 cm and 0.005 with Shift held |
 | Q / E | Curl left / curl right |
-| Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar |
+| Hold Space (or the mouse button) | Sweep while the stone slides — it carries further and curls less, and drains the stamina bar. Off the ice (title, end card, final card, pause) Space continues or resumes instead |
 | Touch | Drag to aim, lift to deliver, and hold the ice to sweep. Tap Curl to switch curl direction, hold Fast to speed up the slide, or tap Pause |
 | G | Toggle the aim guide (predicted path) while aiming |
 | F (hold) | Fast-forward the slide while a stone is sliding; the camera keeps pace with the stone |
@@ -37,12 +37,12 @@ Any static server works too, for example `python3 -m http.server 8080` inside `g
 | Esc | Pause and resume; also continues from an end card and returns to the title from the final card. While viewing the house, Esc (like any key) returns to the end card |
 | Enter / Space | Start the match from the title; continue from an end card; return to the title from the final card; resume from the pause menu (Enter also delivers, and Space is the sweep key) |
 
-On the end card, View house hides the card so you can look at the settled rings; a click on the ice or any key brings the card back (Escape included, so it returns to the end card rather than pausing). On short landscape screens (560 px tall or less) the small "Guide: no sweep" label beside the guide is left out so it does not sit on the rings; the traced line and its end marker still show.
+On the end card, View house hides the card so you can look at the settled rings; a click on the ice or any key brings the card back (Escape included, so it returns to the end card rather than pausing). On short landscape screens (560 px tall or less) the small "Guide: no sweep" label beside the guide and the release-outcome pill are left out so they do not sit on the rings; the traced line and its end marker still show. A live stone knocked back behind the hog line stays on the aim camera, which pulls back up to 6 m behind the hog to show it; a stone further back than that is marked on the bottom edge of the ice at its own line.
 The broom only bites while the delivered stone is still moving faster than about 1.8 m/s, and it bites at full strength once the stone is above about 6.8 m/s; sweeping carries the stone further and cuts its curl, and drains the stamina bar, which refills once you let go.
 ## Rules
 
 - Four ends, eight stones per team, alternating delivery, the team without the hammer throws first.
-- A delivered stone has to cross the far hog line completely, or strike a stone already in play; once it is in play it stays in play even if it is knocked back behind the hog line. A stone that stops short without crossing the hog or touching a stone in play is removed when the delivery ends; a stone whose outer edge touches a side board, or that crosses the back line completely, leaves play at once.
+- A delivered stone has to cross the far hog line completely, or strike a stone already in play; once it is in play it stays in play even if it is knocked back behind the hog line. A stone that stops short without crossing the hog or touching a stone in play is removed when the delivery ends; a stone whose outer edge touches a side board, that crosses the back line completely, or that is knocked back off the delivery-end board at the bottom of the sheet, leaves play at once.
 - Only stones inside the 12-foot ring (or biting it) score. The team with the stone closest to the button scores one point for every stone it has closer than the opponent's best. If the closest stones from opposing teams are equally close to the button, the end is blank and the hammer stays put.
 - Every human delivery carries a tiny random error in release speed, worth a few centimetres of draw; the AI's chosen shot is delivered exactly, with only the difficulty's own error added.
 - After a scoring end, the hammer passes to the non-scoring team. After any blank end, the same team keeps it. A tie after four ends goes to extra ends, up to four; a match still level after the fourth extra end ends all square.
